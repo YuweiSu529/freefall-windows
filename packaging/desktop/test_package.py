@@ -21,6 +21,9 @@ def test_source_archive_contains_public_profile_and_no_working_state(tmp_path):
         assert all("qwen/" in public[key] for key in ("provider", "decider", "stt", "grounder"))
         assert not {"keys", "key_envs", "base_urls"}.intersection(public)
         assert "Freefall.exe" in z.namelist() and "src/freefall/desktop/app.py" in z.namelist()
+        assert "packaging/desktop/licenses/LGPL-3.0-only.txt" in z.namelist()
+        if (package.ROOT / ".git").exists():
+            assert {"docs/workbench.png", "tests/test_audit_release.py"}.issubset(z.namelist())
         assert not any(n.startswith((".venv/", ".tools/", ".scratch/", "runs/")) for n in z.namelist())
         assert not any(n.endswith(("model_info.txt", "gateway.json", "preferences.json")) for n in z.namelist())
     with pytest.raises(FileExistsError):
@@ -35,6 +38,9 @@ def test_launcher_pe_subsystem_is_windows_gui():
 
 
 @pytest.mark.parametrize("name", [
+    "_sounddevice_data/portaudio-binaries/libportaudio64bit-asio.dll",
+    "_sounddevice_data/portaudio-binaries/libportaudio.dylib",
+    "PySide6/vcruntime140.dll", "PySide6/opengl32sw.dll", "PySide6/plugins/imageformats/qpdf.dll",
     "../Scripts/tool.exe", "__editable__.freefall.pth", "pkg/__pycache__/run.pyc", "pkg.dist-info/direct_url.json",
     "pkg/tests/fixtures/key.txt", "pkg.dist-info/RECORD", "tool.ps1",
 ])

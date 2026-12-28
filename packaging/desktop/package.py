@@ -51,13 +51,33 @@ def build_launcher():
 
 
 def project_files(source: bool):
-    for relative in ("Freefall.exe", "Freefall.ico", "start_freefall.py", "LICENSE", "pyproject.toml", "README.md"):
+    tracked = None
+    if (ROOT / ".git").exists():
+        paths = subprocess.check_output(["git", "ls-files", "-z"], cwd=ROOT)
+        tracked = set(paths.decode("utf8").split("\0")[:-1])
+    license_dir = HERE / "licenses"
+    if not (license_dir / "README.md").is_file():
+        raise ValueError("Missing third-party notices")
+    for notice in sorted(license_dir.iterdir()):
+        rel = notice.relative_to(ROOT)
+        if notice.suffix not in {".md", ".txt"} or (tracked is not None and rel.as_posix() not in tracked):
+            raise ValueError("Unexpected license file")
+        yield notice, rel
+    if source and tracked is not None:
+        for name in sorted(tracked):
+            if name.startswith(("tests/", "scripts/", "docs/", "benchmarks/navigation/", "protocol/",
+                                ".github/workflows/")) or name in {".gitignore", "packaging/desktop/test_package.py"}:
+                yield ROOT / name, Path(name)
+    yield (ROOT if source else HERE) / "README.md", Path("README.md")
+    for relative in ("Freefall.exe", "Freefall.ico", "start_freefall.py", "LICENSE", "pyproject.toml"):
         yield ROOT / relative, Path(relative)
     yield DEFAULT, Path("freefall-windows.toml")
     package = ROOT / "src/freefall"
     for path in sorted(package.rglob("*")):
         rel = path.relative_to(package)
         if path.suffix == ".py" or rel.as_posix() in DATA:
+            if tracked is not None and path.relative_to(ROOT).as_posix() not in tracked:
+                raise ValueError("Unexpected untracked application file")
             if path.is_symlink() or not path.resolve().is_relative_to(package):
                 raise ValueError("Application source points outside the package")
             yield path, path.relative_to(ROOT)
@@ -72,11 +92,11 @@ def runtime_files():
     if os.name != "nt" or sys.version_info[:2] != (3, 12) or struct.calcsize("P") != 8:
         raise RuntimeError("Build with a 64-bit Windows CPython 3.12 environment")
     base = Path(sys.base_prefix)
-    for name in ("python.exe", "pythonw.exe", "python312.dll", "python3.dll",
-                 "vcruntime140.dll", "vcruntime140_1.dll", "LICENSE.txt"):
+    for name in ("python.exe", "pythonw.exe", "python312.dll", "python3.dll", "LICENSE.txt"):
         yield base / name, RUNTIME / name
     for file in (base / "DLLs").iterdir():
-        if file.suffix in {".dll", ".pyd"} and "test" not in file.stem:
+        if (file.suffix in {".dll", ".pyd"} and "test" not in file.stem
+                and file.name.lower() not in {"tcl86t.dll", "tk86t.dll", "_tkinter.pyd"}):
             yield file, RUNTIME / "DLLs" / file.name
     stdlib = base / "Lib"
     for file in stdlib.rglob("*.py"):
@@ -115,7 +135,15 @@ def included(rel: Path) -> bool:
         return False
     if rel.suffix.lower() in {".pyc", ".pyo", ".pth", ".bat", ".cmd", ".ps1", ".exe", ".chm", ".pdb", ".lib"}:
         return False
+    if rel.name.lower().endswith(".dll") and rel.name.lower().startswith(
+        ("vcruntime", "msvcp", "concrt", "vcamp", "vccorlib", "vcomp")
+    ):
+        return False
+    if rel.parts[:2] == ("_sounddevice_data", "portaudio-binaries"):
+        return rel.name == "libportaudio64bit.dll"
     if rel.parts[0] == "PySide6":
+        if rel.name in {"opengl32sw.dll", "qpdf.dll"}:
+            return False
         if len(rel.parts) > 2 and rel.parts[1] != "plugins":
             return False
         if len(rel.parts) > 2 and rel.parts[2] not in {"platforms", "styles", "imageformats", "iconengines", "tls"}:
@@ -147,7 +175,8 @@ def wheel_files(dist):
 
 
 def _safe_write(z, source, dest):
-    if dest.is_absolute() or ".." in dest.parts or source.is_symlink() or not source.is_file():
+    if (dest.is_absolute() or ".." in dest.parts or source.is_symlink()
+            or source.resolve() != source.absolute() or not source.is_file()):
         raise ValueError(f"Unexpected package file: {dest}")
     if any(s in dest.parts for s in (".git", ".tools", ".scratch", "runs", ".env", "pyvenv.cfg")):
         raise ValueError("User data cannot be distributed")

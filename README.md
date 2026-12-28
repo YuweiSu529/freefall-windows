@@ -1,10 +1,16 @@
 # Freefall Windows 桌面版
 
-这个 Windows 桌面助手支持用中文或语音提交任务，在悬浮条中查看进度，并在历史记录里查看结果和资源消耗。它基于 [Freefall](https://github.com/walidboulanouar/freefall/tree/67d375713405aab12cea4bc5eadab121d822af71) 开发，采用 [MIT 许可](LICENSE)。此仓库是独立维护的 Windows 源码快照。
+这个 Windows 桌面助手支持用中文或语音提交任务，在悬浮条中查看进度，并在历史记录里查看结果和资源消耗。它基于 [Freefall](https://github.com/walidboulanouar/freefall/tree/67d375713405aab12cea4bc5eadab121d822af71) 开发，采用 [MIT 许可](LICENSE)。Windows 桌面版独立维护，版本号与上游核心分开。
 
 ![中文任务工作台，使用模拟数据](docs/workbench.png)
 
-## 先体验演示模式
+## 下载 Windows 版
+
+从 [GitHub Releases](https://github.com/YuweiSu529/freefall-windows/releases) 选择预发布版的 **Freefall-Windows-x64.zip**。下载同一版本的 SHA256SUMS 并[核对校验值](docs/release.md#核验下载)。解压到可写目录，在该目录运行 PowerShell 命令 `.\Freefall.exe --demo` 体验演示，或双击 Freefall.exe 进入正常模式。启动器尚未签名。
+
+系统需安装 [Microsoft Visual C++ x64 运行库](https://aka.ms/vc14/vc_redist.x64.exe)。第三方组件和对应源码见[许可说明](packaging/desktop/licenses/README.md)。
+
+## 从源码体验演示模式
 
 在 Windows x64 上安装 64 位 Python 3.12，在项目根目录打开 PowerShell，依次运行以下命令。演示模式使用模拟数据，可以体验提交、暂停、排队和查看结果，无需密钥，也不会操作真实桌面。
 
@@ -39,4 +45,8 @@ if (-not (Test-Path -LiteralPath .\freefall-windows.toml)) {
 .\.venv\Scripts\python.exe -I -B -X utf8 .\packaging\desktop\package.py --rebuild --source
 ```
 
-此快照包含 Python 桌面端和相关测试，未附带原项目的 macOS 应用、独立 Windows CLI 客户端或发布流水线。上游的版本检查不代表这个桌面版本的更新。
+## 维护与发布
+
+- [本地同步与脱敏](docs/sync.md) 说明如何从另一份开发目录安全同步已审阅的文件。
+- [测试、构建与发布](docs/release.md) 介绍 GitHub Actions 自动检查、生成绿色包和发布 Beta 版本的流程。
+- 此仓库包含 Windows Python 桌面端和相关测试，未附带原项目的 macOS 应用或独立 Windows CLI 客户端。桌面版请通过此仓库的 Releases 获取更新。

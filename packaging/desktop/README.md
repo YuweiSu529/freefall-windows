@@ -1,5 +1,9 @@
 # Freefall Windows 桌面版
 
+本项目基于 [Freefall](https://github.com/walidboulanouar/freefall) 开发。应用采用 MIT 许可。有关第三方组件的许可及对应源码，请参见 packaging/desktop/licenses/README.md。
+
+需要 Windows x64 和 [Microsoft Visual C++ x64 运行库](https://aka.ms/vc14/vc_redist.x64.exe)。建议解压到路径较短的目录。如果提示缺少 VCRUNTIME 或 MSVCP，请先从微软安装运行库。内置音频使用标准 64 位 PortAudio，未包含 ASIO 版。
+
 将绿色包解压到独立可写目录，保留 .venv、src 和启动器的相对位置，双击 Freefall.exe。启动器无需终端，使用压缩包自带的 64 位 Windows Python 运行时。源码包不含运行时。
 
 本机已设共享网关时可沿用原设置。新电脑请先到设置中心选择独立网关，填写可信的 HTTPS API 地址和专用密钥，再核对四个模型名称。独立密钥使用当前 Windows 账户加密保护，换网关需重新提供。压缩包不包含个人配置、网关密钥、操作历史、路线记录或屏幕截图。新配置默认由用户确认敏感操作。不要用默认配置覆盖正在使用的本地配置。
@@ -18,6 +22,8 @@ LIVE 允许真实桌面操作。请先使用预演模式熟悉程序，运行中
 
 ## 源码安装与再打包
 
+从仓库运行时请先将 packaging/desktop/freefall-windows.default.toml 复制为根目录的 freefall-windows.toml，仅在文件不存在时操作。源码包已经附带默认配置。
+
 在解压后的项目根目录中用 64 位 Windows Python 3.12 建立工作环境。
 
 ~~~powershell
@@ -28,6 +34,6 @@ py -3.12 -m venv .venv
 打包时使用项目自己的 Python 环境和当前安装的依赖，不需要联网。--rebuild 仅在需要重新构建启动器时使用，依赖 Windows .NET Framework 4 C# 编译器。默认输出到 dist，已有同名文件时可使用 --output 指定新文件名。绿色包构建后还会在含空格的临时路径中解压并离屏验证。
 
 ~~~powershell
-.\.venv\Scripts\python.exe -I -B -X utf8 .\packaging\desktop\package.py --source
+.\.venv\Scripts\python.exe -I -B -X utf8 .\packaging\desktop\package.py --rebuild --source
 .\.venv\Scripts\python.exe -I -B -X utf8 .\packaging\desktop\package.py --portable
 ~~~
