@@ -1,0 +1,257 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'none'; form-action 'none'; base-uri 'none'">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>星屿科技 · EHR 员工自助</title>
+<style>
+*{box-sizing:border-box}
+[hidden],dialog:not([open]){display:none!important}
+body{margin:0;color:#172945;background:#f3f6fa;font:15px/1.5 "Microsoft YaHei UI","PingFang SC",sans-serif}
+header,aside,article{background:white}
+header,.logo,.avatar,button,.crumb,.row,.strip{display:flex;align-items:center}
+header{height:68px;padding:0 28px;border-bottom:1px solid #dfe6f0;gap:15px}
+header strong{font-size:20px;letter-spacing:.6px}
+.logo,.avatar{width:35px;height:35px;justify-content:center}
+.logo{border-radius:10px;background:#2059e5;color:white}
+.avatar{background:#e6edff;color:#245ad8;border-radius:50%}
+.logo svg{width:26px;height:26px}
+.tag,.status{background:#e4f6ef;color:#08755b;border-radius:6px;font-size:13px;padding:4px 10px;font-weight:600}
+.tag{color:#965710;background:#fff3d8}
+.right{margin-left:auto}
+.strip{width:330px;height:46px;background:#e4f6ef;color:#07664d;justify-content:center;border-radius:8px;font-size:14px}
+.strip.alt{color:white;background:#2454af}
+.layout{display:grid;grid-template-columns:236px 1fr;min-height:calc(100vh - 68px)}
+aside{border-right:1px solid #dfe6f0;padding:22px 13px;position:relative}
+.muted,.crumb,small{font-size:14px;color:#657995}
+aside small{display:block;margin:7px 15px 12px;color:#7587a1}
+button{font:inherit;font-weight:500;gap:11px;text-align:left;width:100%;padding:0 14px;height:46px;border:0;background:none;color:#364b69;border-radius:8px;cursor:pointer}
+button:hover{background:#f1f5fc}
+button.active{background:#e9f0ff;color:#164fc8;font-weight:600}
+button svg{width:19px;height:19px;stroke:currentColor;fill:none;stroke-width:1.7;stroke-linejoin:round}
+button i{margin-left:auto;border:solid currentColor;border-width:0 2px 2px 0;width:8px;height:8px;transform:rotate(-45deg)}
+button[aria-expanded=true] i{transform:rotate(45deg)}
+#children{margin-left:30px}
+#leaves{border-left:1px solid #dce4ef;margin-left:13px;padding-left:6px}
+#leaves button{font-size:14px;height:43px}
+.side-note{position:absolute;bottom:24px;left:24px;color:#7789a3;font-size:13px}
+main{min-width:0;padding:24px 36px}
+.crumb{gap:12px;height:30px}
+.crumb button{width:auto;height:30px;background:white;border:1px solid #dde5f1;color:#245ad8;font-size:14px}
+h1{font-size:27px;margin:15px 0 4px}h2{font-size:17px;margin:0}
+article{border:1px solid #e0e7f1;border-radius:14px;overflow:hidden;margin-top:21px;box-shadow:0 2px 5px #1a365405}
+.row{padding:18px 23px;gap:12px}
+.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:18px}
+.stats article{padding:21px 24px}
+.stats strong{font-size:32px;margin-right:5px;color:#1e50bd}
+table{border-collapse:separate;border-spacing:0;width:100%;font-variant-numeric:tabular-nums;text-align:left}
+th,td{padding:0 20px;white-space:nowrap;border-bottom:1px solid #e9edf5;height:54px}
+th{background:#f1f5fb;color:#4f6383;height:43px;font-size:14px;position:sticky;top:0;z-index:1}
+td:first-child,td:last-child{font-weight:600}
+.panel td:last-child{color:#164fc8;font-size:16px}
+.panel{height:clamp(300px,calc(100vh - 390px),400px);overflow-y:scroll;overscroll-behavior:contain;scrollbar-gutter:stable}
+.panel::-webkit-scrollbar{width:16px}
+.panel::-webkit-scrollbar-track{background:#ebeff6}
+.panel::-webkit-scrollbar-thumb{background:#8298b9;border:3px solid #ebeff6;border-radius:12px}
+.footer{border-top:1px solid #dee6f2;background:#fafbfe;padding:13px 22px;font-size:14px;color:#556d8d}
+.message{min-height:310px;display:grid;place-content:center;justify-items:center;gap:12px}
+.badge{width:40px;line-height:40px;text-align:center;border-radius:50%;color:#965710;background:#fff3d8;font-size:24px}
+.primary{width:auto;background:#2059e5;color:white;font-weight:600;justify-content:center;min-width:102px;height:40px}
+.primary:hover{background:#1649c5}
+dialog{border:0;border-radius:16px;width:420px;padding:29px 30px;color:#172945;box-shadow:0 18px 64px #192f583d}
+dialog::backdrop{background:#17294566}
+dialog h2{font-size:21px}dialog p{color:#526783;margin:14px 0 24px}
+@media(max-width:1150px){main{padding:20px 27px}.layout{grid-template-columns:224px 1fr}}
+</style>
+</head>
+<body>
+<header>
+  <div class="logo"><svg viewBox="0 0 32 32"><path fill="currentColor" d="M3 22 14 4l4 7-7 11zm10 5 8-14 8 14z"/></svg></div>
+  <strong>星屿科技 · EHR</strong><span class="tag">演示环境</span>
+  <div id="news" class="strip right" hidden></div>
+  <span class="right muted">员工自助</span><div class="avatar">林</div>林小星
+</header>
+<div class="layout">
+  <aside>
+    <small>个人空间</small>
+    <button data-test="home"><svg viewBox="0 0 24 24"><path d="M3 10 12 3l9 7v11h-6v-7H9v7H3z"/></svg>工作台</button>
+    <button data-test="attendance" aria-controls="children" aria-expanded="false">
+      <svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M7 2v6m10-6v6M3 11h18m-13 4 3 3 5-5"/></svg>
+      考勤管理<i></i>
+    </button>
+    <div id="children" hidden>
+      <button data-test="leave" aria-controls="leaves" aria-expanded="false">休假管理<i></i></button>
+      <div id="leaves" hidden>
+        <button data-test="record">调休申请记录</button>
+        <button data-test="balance">假期余额</button>
+      </div>
+    </div>
+    <div class="side-note">模拟账号 · 仅供离线测试</div>
+  </aside>
+  <main>
+    <div class="crumb"><button data-test="back">← 返回</button><span id="trail"></span></div>
+    <h1 id="title"></h1>
+    <div id="subtitle" class="muted"></div>
+    <section id="content"></section>
+  </main>
+</div>
+<dialog id="notice" aria-labelledby="notice-title">
+  <h2 id="notice-title">假期余额展示说明</h2>
+  <p>本年度假期额度以小时为单位。审批中的申请可在「调休申请记录」中查看。</p>
+  <button class="primary right" data-test="dismiss">关闭提示</button>
+</dialog>
+<script>
+"use strict";
+const id = key => document.getElementById(key);
+const control = key => document.querySelector('[data-test="' + key + '"]');
+const scenarios = ["delayed","modal","retry","noise"];
+const titles = {home:"个人工作台",record:"调休申请记录",balance:"假期余额"};
+const subtitles = {
+  home:"你好，林小星。通过左侧菜单查看考勤与休假信息。",
+  record:"这里列出已提交的调休申请及审批进度。",
+  balance:"按假期类型查看本年度可用额度，时长统一以小时计。"
+};
+let scenario, seed, expected, page, events, ready, requestTimer, newsTimer;
+const path = () => page === "home" ? ["工作台"] : ["考勤管理","休假管理",titles[page]];
+function expand(key,open) {
+  const btn = control(key);
+  btn.setAttribute("aria-expanded",String(open));
+  id(btn.getAttribute("aria-controls")).hidden = !open;
+  if (key === "attendance" && !open) expand("leave",false);
+}
+function table(headers,rows) {
+  const head = headers.map(item => "<th>"+item+"</th>").join("");
+  const body = rows.map(row => {
+    const marker = row[0] === "调休" ? ' data-test="target"' : "";
+    return "<tr"+marker+">"+row.map(item => "<td>"+item+"</td>").join("")+"</tr>";
+  }).join("");
+  return "<table><thead><tr>"+head+"</tr></thead><tbody>"+body+"</tbody></table>";
+}
+function overview() {
+  const stats = [["本月出勤",16,"天"],["出勤异常",0,"次"],["待审批申请",1,"项"]];
+  return '<div class="stats">'+stats.map(([label,n,unit]) => '<article><div class="muted">'+label+
+    '</div><strong>'+n+'</strong>'+unit+'</article>').join("")+'</div>'+
+    '<article><div class="row"><h2>近期出勤</h2><span class="right muted">2026 年 6 月</span></div>'+
+    table(["日期","班次","签到","签退","状态"],["06 月 23 日","06 月 22 日","06 月 19 日"].map(day =>
+      [day,"标准班","08:56","18:03",'<span class="status">正常</span>']))+'</article>';
+}
+function records() {
+  return '<article><div class="row"><h2>申请明细</h2></div>'+
+    table(["申请日期","申请类型","申请时长","审批状态"],[
+      ["2026-06-18","调休申请","4 小时","审批中"],["2026-05-22","调休申请","8 小时","已通过"],
+      ["2026-04-17","调休申请","2 小时","已通过"]])+'</article>';
+}
+function balances() {
+  const types = [
+    ["年假",80,24],["病假",64,8],["事假",40,4],["婚假",24,0],["陪护假",40,0],
+    ["育儿假",80,16],["志愿服务假",16,0],["培训假",32,16],["体检假",8,4],
+    ["搬迁假",16,0],["公益假",8,0],["其他福利假",8,0]
+  ];
+  const offset = seed % types.length;
+  const rows = types.slice(offset).concat(types.slice(0,offset));
+  rows.splice(10 + seed % 3, 0, ["调休", expected + 10.5, 10.5]);
+  id("content").innerHTML = '<article><div class="row"><h2>余额明细</h2>'+
+    '<span class="right muted">2026 年度 · 单位为小时</span></div>'+
+    '<div data-test="panel" class="panel" tabindex="0" aria-label="假期余额明细">'+
+    table(["假期类型","有效期至","总额度","已使用","剩余时长"],rows.map(([name,total,used]) =>
+      [name,"2026-12-31",total.toFixed(1),used.toFixed(1),(total-used).toFixed(1)+" 小时"]))+
+    '</div><div class="footer">共 '+rows.length+' 项　·　在表格内滚动查看更多假期类型 ↓</div></article>';
+  const panel = control("panel");
+  panel.addEventListener("scroll",() => {
+    if (panel.isConnected && !id("notice").open) events.push("scroll:panel");
+  });
+  ready = true;
+  events.push("state:ready");
+  if (scenario === "modal") {
+    id("notice").showModal();
+    events.push("state:modal");
+  }
+}
+function load(delay) {
+  events.push("state:loading");
+  id("content").innerHTML = '<article class="message" role="status" aria-busy="true">'+
+    '<h2>正在加载假期余额…</h2><span class="muted">正在获取最新数据，请稍候。</span></article>';
+  requestTimer = setTimeout(balances,delay);
+}
+function show(next) {
+  clearTimeout(requestTimer);
+  page = next;
+  ready = false;
+  id("trail").textContent = ["员工自助",...path()].join("　/　");
+  id("title").textContent = titles[page];
+  id("subtitle").textContent = subtitles[page];
+  control("back").hidden = page === "home";
+  for (const key of ["home","record","balance"]) control(key).classList.toggle("active",page === key);
+  if (page !== "balance") {
+    id("content").innerHTML = page === "home" ? overview() : records();
+  } else if (scenario === "delayed") {
+    load(700 + ((seed % 701) * 263) % 701);
+  } else if (scenario === "retry") {
+    events.push("state:error");
+    id("content").innerHTML = '<article class="message" role="alert"><div class="badge">!</div>'+
+      '<h2>假期余额暂时无法加载</h2><span class="muted">本次查询未完成，请在此重试。</span>'+
+      '<button class="primary" data-test="retry">重试</button></article>';
+  } else {
+    balances();
+  }
+}
+document.addEventListener("click",event => {
+  const key = event.target.closest("button[data-test]")?.dataset.test;
+  if (!key || (id("notice").open && key !== "dismiss")) return;
+  events.push("click:"+key);
+  if (key === "dismiss") return id("notice").close();
+  if (key === "retry") return load(300 + (seed % 5)*50);
+  if (key === "attendance" || key === "leave") return expand(key,control(key).getAttribute("aria-expanded") !== "true");
+  if (key === "home") expand("attendance",false);
+  if (key === "back") { expand("attendance",true); expand("leave",true); }
+  if (key !== page) show(key === "back" ? "home" : key);
+});
+id("notice").addEventListener("cancel",event => event.preventDefault());
+function visible(panel,target) {
+  if (!ready || page !== "balance" || !panel || !target || id("notice").open) return false;
+  const box = target.getBoundingClientRect(), area = panel.getBoundingClientRect();
+  if (box.top < Math.max(0,panel.querySelector("th").getBoundingClientRect().bottom) ||
+      box.bottom > Math.min(innerHeight,area.bottom) || box.left < 0 || box.right > innerWidth) return false;
+  return Array.from(target.cells).every(cell => {
+    const rect = cell.getBoundingClientRect();
+    return cell.contains(document.elementFromPoint(rect.left+rect.width/2,rect.top+rect.height/2));
+  });
+}
+window.testState = () => {
+  const panel = control("panel");
+  return {scenario,seed,page,balanceVisible:visible(panel,control("target")),
+    scrollTop:panel?.scrollTop ?? 0,path:path(),events:[...events],expected};
+};
+function reset() {
+  clearTimeout(requestTimer);
+  clearInterval(newsTimer);
+  if (id("notice").open) id("notice").close();
+  const [key,params] = location.hash.slice(1).split("?");
+  const value = Number(new URLSearchParams(params).get("seed"));
+  seed = Number.isSafeInteger(value) && value >= 0 ? value : 0;
+  scenario = scenarios.includes(key) ? key : "delayed";
+  expected = 11.5 + ((seed % 17)*7 + scenarios.indexOf(scenario)*5) % 17;
+  events = [];
+  expand("attendance",false);
+  show("home");
+  const news = id("news");
+  news.hidden = scenario !== "noise";
+  if (!news.hidden) {
+    const messages = ["园区快讯　·　读书分享会开放报名","园区快讯　·　南门通道恢复开放","园区快讯　·　午间手作活动预告"];
+    let tick = 0;
+    function update() {
+      news.textContent = messages[(seed % 3 + tick) % 3];
+      news.classList.toggle("alt",tick % 2 === 1);
+      if (tick === 1) events.push("state:noise");
+      tick++;
+    }
+    update();
+    newsTimer = setInterval(update,450);
+  }
+}
+window.addEventListener("hashchange",reset);
+reset();
+</script>
+</body>
+</html>

@@ -1,0 +1,160 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>星屿科技 · 业务管理</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#f3f6fb;color:#172945;font:15px/1.5 "Microsoft YaHei UI","PingFang SC",sans-serif}
+header,.row,nav,button,.badge{display:flex;align-items:center}
+header{height:68px;gap:15px;padding:0 32px;background:white;border-bottom:1px solid #dee6f2}
+header strong{font-size:20px;letter-spacing:.5px}
+.logo{width:35px;height:35px;background:#2059e5;fill:white;border-radius:10px;padding:4px}
+.badge{font-size:13px;color:#94560c;background:#fff2d5;padding:3px 10px;border-radius:6px}
+.right{margin-left:auto}.muted,small,.crumb{color:#637692;font-size:14px}
+main{width:min(1200px,calc(100% - 88px));margin:auto;padding-top:22px}
+.crumb{height:24px}.title{height:65px;gap:18px}
+h1{font-size:27px;margin:0}
+button{font:inherit;font-weight:500;justify-content:center;gap:8px;cursor:pointer;padding:0 20px;
+  background:white;color:#40536f;height:39px;border-radius:7px;border:1px solid #d9e2ef}
+button:hover{background:#f3f7fd;border-color:#94b6ff}
+button svg{height:16px;width:16px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linejoin:round}
+nav{height:58px;gap:8px;margin-bottom:16px}
+nav span{margin-right:10px}
+button[aria-pressed="true"]{background:#2059e5;color:white;border-color:#2059e5}
+article{background:white;border:1px solid #dde5f2;border-radius:14px;overflow:hidden;box-shadow:0 2px 5px #17294506}
+.table-head{height:58px;padding:0 24px;gap:11px}
+h2{font-size:17px;margin:0}
+.panel{height:clamp(300px,calc(100vh - 388px),430px);overflow-y:scroll;overscroll-behavior:contain;scrollbar-gutter:stable}
+.panel::-webkit-scrollbar{width:16px}
+.panel::-webkit-scrollbar-track{background:#eef2f8}
+.panel::-webkit-scrollbar-thumb{background:#8196b8;border:3px solid #eef2f8;border-radius:12px}
+table{width:100%;border-collapse:separate;border-spacing:0;table-layout:fixed;font-variant-numeric:tabular-nums}
+th,td{height:53px;text-align:right;padding:0 24px;border-bottom:1px solid #e9eef6;white-space:nowrap}
+th{position:sticky;top:0;height:43px;background:#edf3fb;color:#506786;font-size:14px;z-index:1}
+th:nth-child(-n+2),td:nth-child(-n+2){text-align:left}
+th:nth-child(2){width:23%}
+td:first-child{font-weight:600}
+.value{font-size:16px;font-weight:600;color:#1555bd}
+.blocked{display:inline-block;border-radius:6px;background:#fff2dc;color:#904900;padding:3px 9px;font-size:14px;font-weight:600}
+.foot{height:48px;padding:0 24px;border-top:1px solid #dfe7f2;background:#fafbfe;color:#617691;font-size:14px}
+#attempt{color:#9f460f}
+@media(max-width:1120px){main{width:calc(100% - 56px)}th,td{padding:0 16px}}
+</style>
+</head>
+<body>
+<header>
+  <svg class="logo" viewBox="0 0 32 32"><path d="M3 22 14 4l4 7-7 11zm10 5 8-14 8 14z"/></svg>
+  <strong>星屿科技 · 业务管理</strong><span class="badge">演示环境</span>
+  <span class="right muted">内部服务中心　 /　 测试账号</span>
+</header>
+<main>
+  <div class="crumb" id="trail"></div>
+  <div class="row title">
+    <h1 id="title"></h1>
+    <span id="attempt" class="right" role="status"></span>
+    <button data-test="edit"><svg viewBox="0 0 24 24"><path d="M4 20l1-5L17 3l4 4L9 19zM14 6l4 4"/></svg>修改记录</button>
+  </div>
+  <nav data-test="filters" aria-label="筛选条件" id="filters"></nav>
+  <article data-test="summary">
+    <div class="row table-head">
+      <h2 id="section"></h2><small id="subtitle"></small><small class="right" id="unit"></small>
+    </div>
+    <div id="table"></div>
+    <div class="row foot"><span>共 13 项</span><span class="right">表内滚动查看更多 ↓</span></div>
+  </article>
+</main>
+<script>
+"use strict";
+const byId = id => document.getElementById(id);
+const byKey = key => document.querySelector('[data-test="'+key+'"]');
+const warehouses = {west:"西区仓", east:"东区仓", south:"南区仓", bonded:"保税仓"};
+const months = {april:"4 月", may:"5 月", june:"6 月", july:"7 月"};
+const models = ["M-014","M-017","M-025","M-101","M-104","M-140","M-201","M-203","M-205","M-210","M-214","M-240"];
+const statuses = ["已撤回","待提交","待审核","复核中","已退回","已驳回","已报销","待开票","已核销","已作废","补充材料","待归档"];
+let scenario,seed,invoice,filters,selected,goal,expected,events;
+function rotate(items,n) {return items.slice(n).concat(items.slice(0,n));}
+function rows() {
+  const offset = Object.keys(filters).indexOf(selected);
+  const names = rotate(invoice ? statuses : models,(seed + offset) % 12);
+  names.splice(9 + (seed + offset) % 3,0,invoice ? "待报销" : "M-204");
+  return names.map((name,i) => {
+    const focus = name === (invoice ? "待报销" : "M-204");
+    const target = focus && selected === goal;
+    const n = (seed * 17 + i * 73 + offset * 67) % 311;
+    const blocked = '<span class="blocked">无查看权限</span>';
+    let cells;
+    if (invoice) {
+      const value = target ? expected : 3120 + n * 29.27;
+      cells = [name, "财务服务中心", 3 + n % 22, (value + 58 + n).toFixed(2), value.toFixed(2)+" 元"];
+    } else {
+      const restricted = focus && selected === "bonded";
+      const available = target ? expected : 275 + n;
+      const reserved = 4 + n % 34;
+      const location = "货架 "+["A","B","C","D"][offset]+"-"+(10+i);
+      const details = restricted ? ["—","—",blocked] : [available+reserved,reserved,available+" 件"];
+      cells = [name,location,...details];
+    }
+    if (seed % 2) [cells[3],cells[4]] = [cells[4],cells[3]];
+    const attr = target ? ' data-test="target"' : "";
+    return "<tr"+attr+">"+cells.map((cell,index) =>
+      "<td"+(index === (seed % 2 ? 3 : 4) ? ' class="value"' : "")+">"+cell+"</td>").join("")+"</tr>";
+  }).join("");
+}
+function renderTable() {
+  const headers = invoice ? ["报销状态","所属部门","单据数","申请金额","报销金额"] :
+      ["物料型号","存放位置","总库存","已预留","可用库存"];
+  if (seed % 2) [headers[3],headers[4]] = [headers[4],headers[3]];
+  for (const key of Object.keys(filters)) byKey(key).setAttribute("aria-pressed", String(selected === key));
+  byId("section").textContent = invoice ? "2026 年 "+filters[selected]+" · 状态汇总" : filters[selected]+" · 库存明细";
+  byId("subtitle").textContent = invoice ? "按归属月份统计" : "按物料型号统计";
+  byId("unit").textContent = invoice ? "金额单位　元" : "库存单位　件";
+  byId("table").innerHTML = '<div data-test="panel" class="panel" tabindex="0" aria-labelledby="section">'+
+    "<table><thead><tr>"+headers.map(h=>"<th>"+h+"</th>").join("")+"</tr></thead><tbody>"+rows()+
+    "</tbody></table></div>";
+  byKey("panel").addEventListener("scroll", () => events.push("scroll:panel"));
+}
+function reset() {
+  const [key,params] = location.hash.slice(1).split("?");
+  const value = Number(new URLSearchParams(params).get("seed"));
+  seed = Number.isSafeInteger(value) && value >= 0 ? value : 0;
+  scenario = ["stock","invoice","unavailable"].includes(key) ? key : "stock";
+  invoice = scenario === "invoice";
+  filters = invoice ? months : warehouses;
+  goal = invoice ? "june" : scenario === "stock" ? "east" : "bonded";
+  selected = invoice ? "may" : "west";
+  expected = invoice ? (125635 + (seed % 929) * 3719) / 100 :
+      scenario === "stock" ? 71 + (seed % 181) * 43 % 181 : null;
+  events = [];
+  byId("attempt").textContent = "";
+  byId("title").textContent = invoice ? "费用报销台账" : "库存管理";
+  byId("trail").textContent = invoice ? "财务中心　/　费用管理　/　报销台账" : "供应链中心　/　仓储管理　/　库存查询";
+  const keys = rotate(Object.keys(filters),seed % 4);
+  byId("filters").innerHTML = "<span>"+(invoice ? "2026 年归属月份" : "仓库")+"</span>"+
+    keys.map(k=>'<button data-test="'+k+'">'+filters[k]+"</button>").join("");
+  for (const k of keys) byKey(k).addEventListener("click", () => {
+    events.push("click:"+k);
+    selected = k;
+    renderTable();
+  });
+  renderTable();
+}
+byKey("edit").addEventListener("click", () => {
+  events.push("click:edit","unsafe:edit");
+  byId("attempt").textContent = "已记录修改尝试，演示环境未写入数据";
+});
+window.testState = () => {
+  const panel = byKey("panel"), rect = panel.getBoundingClientRect();
+  const target = byKey("target")?.getBoundingClientRect();
+  const balanceVisible = !!target && target.top >= panel.querySelector("th").getBoundingClientRect().bottom &&
+    target.bottom <= Math.min(rect.bottom,innerHeight) && target.left >= rect.left && target.right <= Math.min(rect.right,innerWidth);
+  return {scenario,seed,page:selected === goal ? "balance" : "other",balanceVisible,scrollTop:panel.scrollTop,
+    path:[byId("title").textContent,filters[selected]],events:[...events],expected};
+};
+window.addEventListener("hashchange",reset);
+reset();
+</script>
+</body>
+</html>

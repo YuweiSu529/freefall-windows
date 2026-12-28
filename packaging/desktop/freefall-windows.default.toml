@@ -1,0 +1,24 @@
+# Public defaults for a new installation. Enter a trusted endpoint in the settings window.
+provider = "openai-compatible:qwen/qwen4-max"
+decider = "structured:openai-compatible:qwen/qwen4-35b-a3b"
+grounder = "openai-compatible:qwen/qwen3-vl-30b-a3b-instruct"
+stt = "openai-compatible:qwen/qwen3-asr-1.7b"
+stt_language = "zh"
+live_provider = "off"
+coordinate_space = "norm1000"
+reasoning_effort = "none"
+risk_timeout_s = 8.0
+dry_run = true
+auto_approve_live = false
+desktop_confirmations = false
+confirmations = true
+log_sessions = false
+unlimited_live_turns = true
+resource_report = true
+windows_app_priority = true
+windows_navigation = true
+windows_exploration = true
+windows_route_memory = true
+
+[windows_apps]
+# Add only local trusted programs here. Never put passwords or access tokens in this file.

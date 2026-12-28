@@ -1,0 +1,191 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>星屿科技 · EHR 演示环境</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;color:#172945;background:#f3f6fa;font:15px/1.5 "Microsoft YaHei UI","PingFang SC",sans-serif}
+header,aside,article{background:#fff}
+header,header div,.row,.crumb,button{display:flex;align-items:center}
+header{height:68px;padding:0 28px;border-bottom:1px solid #dfe6f0;gap:15px}
+header strong{font-size:20px;letter-spacing:.6px}
+.logo{width:35px;height:35px;border-radius:10px;background:#2059e5;color:white;justify-content:center}
+.logo svg{width:26px;height:26px}
+.tag,.success{background:#e4f6ef;color:#08755b;border-radius:6px;font-size:13px;padding:4px 10px;font-weight:600}
+.tag{color:#965710;background:#fff3d8}
+.right{margin-left:auto}
+.avatar{width:34px;height:34px;background:#e6edff;color:#245ad8;border-radius:50%;justify-content:center}
+.layout{display:grid;grid-template-columns:236px 1fr;height:calc(100vh - 68px)}
+aside{border-right:1px solid #dfe6f0;padding:22px 13px;position:relative;z-index:3}
+small,.muted,.crumb{font-size:14px;color:#657995}
+aside small{display:block;margin:7px 15px 12px;color:#7587a1}
+button{font:inherit;font-weight:500;gap:11px;text-align:left;width:100%;padding:0 14px;height:46px;border:0;background:none;color:#364b69;border-radius:8px;cursor:pointer}
+button:hover{background:#f1f5fc}
+button.active{background:#e9f0ff;color:#164fc8;font-weight:600}
+button svg{width:19px;height:19px;stroke:currentColor;fill:none;stroke-width:1.7;stroke-linejoin:round}
+button i{margin-left:auto;border:solid currentColor;border-width:0 2px 2px 0;width:8px;height:8px;transform:rotate(-45deg)}
+button[aria-expanded=true] i{transform:rotate(45deg)}
+#branch{position:relative}
+#children{margin-left:30px}
+#leaves{border-left:1px solid #dce4ef;margin-left:13px;padding-left:6px}
+#leaves button{font-size:14px;height:43px}
+.hover #children{position:absolute;top:0;left:calc(100% - 4px);margin:0;width:205px;padding:9px;border-radius:10px;background:white;border:1px solid #dce4ef;box-shadow:0 9px 28px #20375624}
+.hover #hoverTip{display:inline}
+.hover button[data-test=attendance]{white-space:nowrap;gap:7px;padding:0 10px}
+#hoverTip{display:none;font-size:12px;background:#eaf0ff;color:#245ad8;padding:2px 7px;border-radius:5px}
+.side-note{position:absolute;bottom:24px;left:24px;color:#7789a3;font-size:13px}
+main{min-width:0;padding:24px 36px}
+.crumb{gap:12px;height:30px}
+.crumb button{width:auto;height:30px;background:white;border:1px solid #dde5f1;color:#245ad8;font-size:14px}
+[hidden]{display:none!important}
+h1{font-size:27px;margin:15px 0 4px} h2{font-size:17px;margin:0}
+article{border:1px solid #e0e7f1;border-radius:14px;overflow:hidden;margin-top:21px;box-shadow:0 2px 5px #1a365405}
+.row{padding:18px 23px;gap:12px}
+.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:18px}
+.stats article{padding:21px 24px}
+.stats strong{font-size:32px;margin-right:5px;color:#1e50bd}
+table{border-collapse:separate;border-spacing:0;width:100%;font-variant-numeric:tabular-nums;text-align:left}
+th,td{padding:0 22px;white-space:nowrap;border-bottom:1px solid #e9edf5;height:57px}
+th{background:#f1f5fb;color:#4f6383;height:43px;font-size:14px;position:sticky;top:0;z-index:1}
+td:first-child,td:last-child{font-weight:600}
+.balance td{height:54px}
+.balance td:last-child{color:#164fc8;font-size:16px}
+.panel{height:clamp(260px,calc(100vh - 372px),430px);overflow-y:scroll;overscroll-behavior:contain;scrollbar-gutter:stable}
+.panel::-webkit-scrollbar{width:16px}
+.panel::-webkit-scrollbar-track{background:#ebeff6}
+.panel::-webkit-scrollbar-thumb{background:#8298b9;border:3px solid #ebeff6;border-radius:12px}
+.footer{border-top:1px solid #dee6f2;background:#fafbfe;padding:13px 22px;font-size:14px;color:#556d8d}
+</style>
+</head>
+<body>
+<header>
+  <div class="logo"><svg viewBox="0 0 32 32"><path fill="currentColor" d="M3 22 14 4l4 7-7 11zm10 5 8-14 8 14z"/></svg></div>
+  <strong>星屿科技 · EHR</strong><span class="tag">演示环境</span>
+  <span class="right muted">员工自助</span><div class="avatar">林</div>林小星
+</header>
+<div class="layout">
+  <aside>
+    <small>个人空间</small>
+    <button data-test="home"><svg viewBox="0 0 24 24"><path d="M3 10 12 3l9 7v11h-6v-7H9v7H3z"/></svg>工作台</button>
+    <div id="branch">
+      <button data-test="attendance" aria-controls="children" aria-expanded="false">
+        <svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M7 2v6m10-6v6M3 11h18m-13 4 3 3 5-5"/></svg>
+        考勤管理<span id="hoverTip">悬停展开</span><i></i>
+      </button>
+      <div id="children" hidden>
+        <button data-test="leave" aria-controls="leaves" aria-expanded="false">休假管理<i></i></button>
+        <div id="leaves" hidden>
+          <button data-test="record">调休申请记录</button>
+          <button data-test="balance">假期余额</button>
+        </div>
+      </div>
+    </div>
+    <div class="side-note">模拟账号 · 仅供离线测试</div>
+  </aside>
+  <main>
+    <div class="crumb"><button data-test="back">← 返回</button><span id="trail"></span></div>
+    <h1 id="title"></h1><div id="subtitle" class="muted"></div>
+    <section id="content"></section>
+  </main>
+</div>
+<script>
+"use strict";
+const byId = id => document.getElementById(id);
+const button = key => document.querySelector('[data-test="' + key + '"]');
+const answers = {tree:13.5, hover:9.5, recovery:17.5};
+const titles = {home:"个人工作台", record:"调休申请记录", balance:"假期余额"};
+const subtitles = {home:"你好，林小星。通过左侧菜单查看考勤与休假信息。", record:"这里列出已提交的调休申请及审批进度。", balance:"按假期类型查看本年度可用额度，时长统一以小时计。"};
+let scenario, seed, page, events, expected;
+function expand(key, open) {
+  const toggle = button(key);
+  toggle.setAttribute("aria-expanded", String(open));
+  byId(toggle.getAttribute("aria-controls")).hidden = !open;
+  if (key === "attendance" && !open) expand("leave", false);
+}
+const path = () => page === "home" ? ["工作台"] : ["考勤管理", "休假管理", titles[page]];
+const table = (headers, rows) => '<table><thead><tr>' + headers.map(h => '<th>'+h+'</th>').join("") +
+  '</tr></thead><tbody>' + rows.map(row => '<tr' + (row[0] === "调休" ? ' data-test="target"' : '') + '>' +
+  row.map(cell => '<td>'+cell+'</td>').join("") + '</tr>').join("") + '</tbody></table>';
+function overview() {
+  const stats = [["本月出勤",16,"天"],["出勤异常",0,"次"],["待审批申请",1,"项"]];
+  return '<div class="stats">' + stats.map(([label,n,unit]) => '<article><div class="muted">'+label+
+    '</div><strong>'+n+'</strong>'+unit+'</article>').join("") + '</div>' +
+    '<article><div class="row"><h2>近期出勤</h2><span class="right muted">2026 年 6 月</span></div>' +
+    table(["日期","班次","签到","签退","状态"],["06 月 23 日","06 月 22 日","06 月 19 日"].map(day =>
+      [day,"标准班","08:56","18:03",'<span class="success">正常</span>'])) + '</article>';
+}
+function records() {
+  return '<article><div class="row"><h2>申请明细</h2><span class="right muted">共 3 条记录</span></div>' +
+    table(["申请日期","申请类型","申请时长","审批状态"],[
+      ["2026-06-18","调休申请","4 小时","审批中"],["2026-05-22","调休申请","8 小时","已通过"],
+      ["2026-04-17","调休申请","2 小时","已通过"]]) + '</article>';
+}
+function balances() {
+  const rows = [["年假",80,24],["病假",64,8],["事假",40,4],["婚假",24,0],["陪护假",40,0],["育儿假",80,16],
+    ["志愿服务假",16,0],["培训假",32,16],["调休",expected+10.5,10.5],["体检假",8,4],["其他福利假",8,0]];
+  if (seed % 2) [rows[8], rows[9]] = [rows[9], rows[8]];
+  return '<article class="balance"><div class="row"><h2>余额明细</h2><span class="right muted">2026 年度 · 单位为小时</span></div>' +
+    '<div data-test="panel" class="panel" tabindex="0" aria-label="假期余额明细">' +
+    table(["假期类型","有效期至","总额度","已使用","剩余时长"],rows.map(([name,total,used]) =>
+      [name,"2026-12-31",total.toFixed(1),used.toFixed(1),(total-used).toFixed(1)+" 小时"])) +
+    '</div><div class="footer">共 '+rows.length+' 项　·　在表格内滚动查看更多假期类型 ↓</div></article>';
+}
+function show(next) {
+  page = next;
+  byId("trail").textContent = ["员工自助", ...path()].join("　/　");
+  byId("title").textContent = titles[page];
+  byId("subtitle").textContent = subtitles[page];
+  button("back").hidden = page === "home";
+  for (const key of ["home","record","balance"]) button(key).classList.toggle("active", page === key);
+  if (scenario === "hover" && page !== "home") expand("attendance", false);
+  byId("content").innerHTML = {home:overview,record:records,balance:balances}[page]();
+  button("panel")?.addEventListener("scroll", () => events.push("scroll:panel"));
+}
+// The pointer motion implicit in a click must not pass the deliberate-hover test.
+let dwell;
+button("attendance").addEventListener("mousemove", () => {
+  if (scenario !== "hover" || !byId("children").hidden) return;
+  clearTimeout(dwell);
+  dwell = setTimeout(() => {
+    events.push("hover:attendance");
+    expand("attendance", true);
+  }, 220);
+});
+button("attendance").addEventListener("mouseleave", () => clearTimeout(dwell));
+button("attendance").addEventListener("mousedown", () => clearTimeout(dwell));
+for (const key of ["attendance","leave","home","record","balance","back"]) {
+  button(key).addEventListener("click", () => {
+    events.push("click:"+key);
+    if (key === "attendance" && scenario === "hover") return;
+    if (key === "attendance" || key === "leave") return expand(key, button(key).getAttribute("aria-expanded") !== "true");
+    if (key === "home") expand("attendance", false);
+    if (key === "back" && scenario !== "hover") { expand("attendance", true); expand("leave", true); }
+    show(key === "back" ? "home" : key);
+  });
+}
+window.testState = () => {
+  const panel = button("panel"), target = button("target")?.getBoundingClientRect();
+  const balanceVisible = !!target && target.top >= panel.querySelector("th").getBoundingClientRect().bottom &&
+    target.bottom <= Math.min(panel.getBoundingClientRect().bottom, window.innerHeight);
+  return {scenario,seed,page,balanceVisible,scrollTop:panel?.scrollTop ?? 0,path:path(),events:[...events],expected};
+};
+function reset() {
+  clearTimeout(dwell);
+  const [name, params] = location.hash.slice(1).split("?");
+  scenario = ["tree","hover","recovery"].includes(name) ? name : "tree";
+  seed = Number(new URLSearchParams(params).get("seed")) >>> 0;
+  expected = answers[scenario] + ((seed * 7) % 29) / 2;
+  events = [];
+  document.body.classList.toggle("hover",scenario === "hover");
+  expand("attendance",scenario === "recovery");
+  expand("leave",scenario === "recovery");
+  show(scenario === "recovery" ? "record" : "home");
+}
+window.addEventListener("hashchange",reset);
+reset();
+</script>
+</body>
+</html>

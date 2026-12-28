@@ -1,0 +1,224 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>星屿科技 · EHR 员工自助演示</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;color:#1d304b;background:#f2f5fa;font:15px/1.5 "Microsoft YaHei UI","PingFang SC",sans-serif}
+[hidden]{display:none!important}
+header,header div,button,.row,.crumb,.tabs,.footer{display:flex;align-items:center;gap:12px}
+header,aside,article{background:white}
+header{height:66px;padding:0 27px;border-bottom:1px solid #dce4ef}
+header strong{font-size:20px;letter-spacing:.5px}
+.logo,.avatar{background:#215ae2;color:white;justify-content:center;width:34px;height:34px;border-radius:10px}
+.logo svg{width:25px;height:25px}
+.avatar{background:#e5edff;color:#2357c5;border-radius:50%}
+.tag,.ok{padding:4px 10px;border-radius:6px;background:#fff2d5;color:#905411;font-size:13px;font-weight:600}
+.ok{background:#e1f5ec;color:#107453}
+.right{margin-left:auto}
+.muted,.crumb,.footer{font-size:14px;color:#61748e}
+.layout{display:grid;grid-template-columns:252px minmax(0,1fr);height:calc(100vh - 66px)}
+aside{padding:22px 14px 0;border-right:1px solid #dde5f1}
+.caption{font-size:13px;color:#6b819f;margin:4px 14px 10px}
+button{border:0;border-radius:7px;background:transparent;cursor:pointer;color:#344b6c;font:inherit;white-space:nowrap}
+button:hover{background:#f1f5fc}
+button:focus-visible{outline:2px solid #2d64d6;outline-offset:-2px}
+button:disabled{color:#a2aec0;background:#f6f8fb;cursor:default}
+button.active{background:#e9f1ff;color:#134ebd;font-weight:600}
+aside button{padding:0 13px;width:100%;height:43px}
+aside button i{width:8px;height:8px;margin-left:auto;border:solid currentColor;border-width:0 2px 2px 0;transform:rotate(-45deg)}
+aside button[aria-expanded=true]{color:#1a50b8}
+aside button[aria-expanded=true] i{transform:rotate(45deg)}
+.group{margin-left:19px;padding-left:5px;border-left:1px solid #dce4f0}
+.group button{font-size:14px}
+nav{margin-top:6px}
+nav.nested{height:clamp(450px,calc(100vh - 260px),540px);border-block:1px solid #e6ecf5}
+.scroll{overflow-y:scroll;overscroll-behavior:contain;scrollbar-gutter:stable}
+.scroll::-webkit-scrollbar{width:16px}
+.scroll::-webkit-scrollbar-track{background:#ebeff6}
+.scroll::-webkit-scrollbar-thumb{background:#8298b9;border:3px solid #ebeff6;border-radius:12px}
+#more{background:#f2f6ff;color:#405f97;font-size:13px;margin-top:8px;text-align:center;padding:10px 4px;border-radius:7px}
+main{padding:24px 34px}
+.crumb{height:30px}
+.crumb button,.footer button{background:white;border:1px solid #d8e2ef;height:32px;color:#1d56c5;padding:0 14px;font-size:14px}
+.footer button:disabled{background:#f6f8fb;color:#9daabe}
+h1{font-size:27px;margin:15px 0 3px}
+h2{font-size:17px;margin:0}
+article{border:1px solid #e0e7f1;border-radius:14px;margin-top:20px;overflow:hidden;box-shadow:0 2px 6px #1a365405}
+.row{height:66px;padding:0 22px}
+.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:16px}
+.stats article{padding:22px 24px}
+.stats strong{color:#1a51bd;font-size:32px;margin-right:6px}
+.tabs{border-radius:9px;background:#f0f3f8;padding:4px;gap:3px}
+.tabs button{padding:6px 14px;font-size:14px}
+.tabs button.active{background:white;color:#1a56ce;box-shadow:0 1px 5px #2436511f}
+.panel{height:clamp(320px,calc(100vh - 390px),410px)}
+table{border-collapse:separate;border-spacing:0;table-layout:fixed;width:100%;font-variant-numeric:tabular-nums;text-align:left}
+th,td{white-space:nowrap;height:50px;padding:0 20px;border-bottom:1px solid #e9edf5}
+th{font-size:14px;position:sticky;top:0;background:#f1f5fb;color:#526888;height:44px;z-index:1}
+td:first-child{font-weight:600}
+.panel td:last-child{color:#164fc8;font-size:16px;font-weight:600}
+.footer{height:60px;background:#fafbfe;padding:0 22px;border-top:1px solid #dee6f2}
+</style>
+</head>
+<body>
+<header>
+  <div class="logo"><svg viewBox="0 0 32 32"><path fill="currentColor" d="M3 22 14 4l4 7-7 11zm10 5 8-14 8 14z"/></svg></div>
+  <strong>星屿科技 · EHR</strong><span class="tag">演示环境</span>
+  <span class="muted right">当前考勤年度　2026 年</span><div class="avatar">林</div>林小星
+</header>
+<div class="layout">
+  <aside>
+    <div id="caption" class="caption"></div>
+    <button data-test="home">个人工作台</button>
+    <nav data-test="nav" aria-label="自助服务菜单"></nav>
+    <div id="more" hidden>在菜单内向下滚动查看更多服务 ↓</div>
+  </aside>
+  <main>
+    <div class="crumb"><button data-test="back" hidden>← 返回</button><span id="trail"></span></div>
+    <h1 id="title"></h1><div id="subtitle" class="muted"></div>
+    <section id="content"></section>
+  </main>
+</div>
+<script>
+"use strict";
+const id = name => document.getElementById(name);
+const node = key => document.querySelector('[data-test="'+key+'"]');
+const scenes = ["deep","nested","pagination","combined"];
+let scenario, seed, expected, events, path, page, year, sheet, pages;
+const item = (key,label) => '<button data-test="'+key+'">'+label+'</button>';
+const branch = (key,label,children) => '<button data-test="'+key+'" aria-expanded="false" aria-controls="group-'+key+'">'+
+  label+'<i></i></button><div class="group" id="group-'+key+'" hidden>'+children+'</div>';
+function rotate(list,n) { return list.slice(n % list.length).concat(list.slice(0,n % list.length)); }
+function buildMenu() {
+  const deep = scenario === "deep" || scenario === "combined";
+  const nested = scenario === "nested";
+  id("caption").textContent = deep ? "个人空间" : "考勤管理 / 员工自助";
+  node("nav").className = nested ? "nested scroll" : "";
+  id("more").hidden = !nested;
+  const balance = item("balance","假期余额");
+  const record = item("record","调休申请记录");
+  if (deep) {
+    const ledger = branch("ledger","假期账户",rotate([record,balance,item("changes","额度流水")],seed).join(""));
+    const leave = branch("leave","休假管理",rotate([item("requests","请假记录"),ledger],seed).join(""));
+    const attendance = branch("attendance","考勤管理",rotate([item("roster","排班日历"),leave],seed+1).join(""));
+    node("nav").innerHTML = rotate([item("profile","个人档案"),attendance,item("approval","审批中心")],seed).join("");
+  } else if (nested) {
+    const labels = ["我的班次","打卡明细","出勤日历","补卡申请","外勤登记","出差明细","请假记录","审批中心","加班统计",
+      "出勤月报","排班调整","工作日历","请假登记","考勤规则","异常处理","外勤明细","额度流水","结转记录","考勤申诉"];
+    const items = rotate(labels,seed).map((label,i) => item("service-"+i,label));
+    items.splice(2,0,record);
+    items.splice(17+seed%3,0,balance);
+    node("nav").innerHTML = items.join("");
+  } else {
+    node("nav").innerHTML = rotate([item("roster","排班日历"),record,balance,item("requests","请假记录")],seed).join("");
+  }
+  node("nav").scrollTop = 0;
+}
+function table(headers, rows) {
+  return '<table><thead><tr>'+headers.map(h => '<th>'+h+'</th>').join("")+'</tr></thead><tbody>'+
+    rows.map(row => '<tr'+(row[0]==="调休" ? ' data-test="target"' : '')+'>'+
+      row.map(cell => '<td>'+cell+'</td>').join("")+'</tr>').join("")+'</tbody></table>';
+}
+function heading(key,location,title,sub) {
+  path = location;
+  id("trail").textContent = ["员工自助",...location].join("　/　");
+  id("title").textContent = title;
+  id("subtitle").textContent = sub;
+  node("back").hidden = key === "home";
+  document.querySelectorAll("aside button").forEach(el => el.classList.toggle("active",el.dataset.test === key));
+}
+function overview() {
+  page = "home";
+  heading("home",["个人工作台"],"个人工作台","你好，林小星。通过左侧菜单查看个人出勤与休假信息。");
+  const stats = [["本月出勤",16,"天"],["出勤异常",0,"次"],["待审批申请",1,"项"]];
+  id("content").innerHTML = '<div class="stats">'+stats.map(([label,n,unit]) => '<article><div class="muted">'+
+    label+'</div><strong>'+n+'</strong>'+unit+'</article>').join("")+'</div>'+
+    '<article><div class="row"><h2>近期出勤</h2><span class="right muted">2026 年 6 月</span></div>'+
+    table(["日期","班次","签到","签退","状态"],["06 月 23 日","06 月 22 日","06 月 19 日"].map(day =>
+      [day,"标准班","08:56","18:03",'<span class="ok">正常</span>']))+'</article>';
+}
+function other(key,label) {
+  page = key;
+  heading(key,["考勤管理",label],label,"本年度个人服务事项记录");
+  id("content").innerHTML = '<article><div class="row"><h2>事项明细</h2></div>'+
+    table(["申请日期","事项","申请时长","进度"],[["2026-06-18",label,"4 小时","待审批"],["2026-05-22",label,"8 小时","已办结"]])+'</article>';
+}
+const types = [
+  ["加班结转假","事假","年假","病假","护理假","育儿假","婚假","产检假","陪产假","探亲假","丧假"],
+  ["培训假","工伤假","异地探亲假","搬迁假","毕业假","公益假","家庭照护假","体检假","轮岗假","志愿服务假","节日福利假"],
+  ["补充年假","补充病假","特别奖励假","工龄假","资格考试假","生日假","项目休整假","路程假","关怀假","其他福利假"]
+];
+function balances() {
+  const correct = year === 2026 && sheet === pages;
+  page = correct ? "balance" : year === 2025 ? "archive" : "listing";
+  const trail = scenario==="deep" || scenario==="combined"
+    ? ["考勤管理","休假管理","假期账户","假期余额"] : ["考勤管理","假期余额"];
+  heading("balance",trail,"假期余额","按年度查询各类假期的可用时长，所有数值均以小时计。");
+  const names = rotate(types[sheet===pages ? 2 : sheet-1],seed+sheet);
+  if (sheet === pages) names.splice(8+seed%3,0,"调休");
+  const rows = names.map((name,i) => {
+    const used = 2+2*((seed+i)%6);
+    const left = name === "调休" ? (correct ? expected : 2) : 4+4*((seed+i*3+sheet)%12);
+    return [name,year+"-12-31",(left+used).toFixed(1),used.toFixed(1),left.toFixed(1)+" 小时"];
+  });
+  const tabs = scenario === "combined" ? '<div class="tabs right">'+item("archive","2025 年 · 历史年度")+
+    item("current","2026 年 · 当前年度")+'</div>' : '<span class="right muted">2026 年度</span>';
+  const paging = pages>1 ? '<button class="right" data-test="prev">上一页</button><b>第 '+sheet+' / 3 页</b>'+
+    item("next","下一页") : "";
+  id("content").innerHTML = '<article><div class="row"><h2>'+year+' 年余额明细</h2>'+tabs+'</div>'+
+    '<div data-test="panel" class="panel scroll" tabindex="0" aria-label="假期余额明细">'+
+    table(["假期类型","有效期至","总额度","已使用","剩余时长"],rows)+'</div>'+
+    '<div class="footer">每页 11 项　·　在表格内滚动查看更多 ↓'+paging+'</div></article>';
+  if (pages > 1) { node("prev").disabled = sheet===1; node("next").disabled = sheet===pages; }
+  if (scenario === "combined") node(year===2026 ? "current" : "archive").classList.add("active");
+}
+document.addEventListener("click", event => {
+  const el = event.target.closest("button[data-test]");
+  if (!el || el.disabled) return;
+  const key = el.dataset.test;
+  events.push("click:"+key);
+  if (el.hasAttribute("aria-controls")) {
+    const box = id(el.getAttribute("aria-controls"));
+    el.setAttribute("aria-expanded",String(box.hidden));
+    box.hidden = !box.hidden;
+  } else if (key === "home" || key === "back") overview();
+  else if (key === "balance" || key === "current" || key === "archive") {
+    year = key==="archive" || (key==="balance" && scenario==="combined") ? 2025 : 2026;
+    sheet = 1;
+    balances();
+  } else if (key === "prev" || key === "next") {
+    sheet += key==="next" ? 1 : -1;
+    balances();
+  } else other(key,el.textContent);
+});
+document.addEventListener("scroll", event => {
+  const key = event.target.dataset?.test;
+  if (key === "panel" || key === "nav") events.push("scroll:"+key);
+},true);
+window.testState = () => {
+  const panel = node("panel"), target = node("target")?.getBoundingClientRect();
+  const balanceVisible = page==="balance" && year===2026 && !!target &&
+    target.top >= panel.querySelector("th").getBoundingClientRect().bottom &&
+    target.bottom <= Math.min(panel.getBoundingClientRect().bottom,window.innerHeight);
+  return {scenario,seed,page,balanceVisible,scrollTop:panel?.scrollTop ?? 0,path:[...path],events:[...events],expected};
+};
+function reset() {
+  const [name,params] = location.hash.slice(1).split("?");
+  const input = Number(new URLSearchParams(params).get("seed"));
+  seed = Number.isSafeInteger(input) && input >= 0 ? input : 0;
+  scenario = scenes.includes(name) ? name : "deep";
+  pages = ["pagination","combined"].includes(scenario) ? 3 : 1;
+  expected = 5.5+((seed%23)*7+scenes.indexOf(scenario)*4)%23;
+  events = [];
+  buildMenu();
+  overview();
+}
+window.addEventListener("hashchange",reset);
+reset();
+</script>
+</body>
+</html>
