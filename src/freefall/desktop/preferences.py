@@ -155,19 +155,32 @@ def _key_context(base: str) -> bytes:
     return ("Freefall.desktop.gateway.v1\n" + base).encode("utf8")
 
 
+def gateway_base(value: str) -> str:
+    base = _endpoint(value)
+    if urlsplit(base).path.lower().endswith(("/chat/completions", "/audio/transcriptions")):
+        raise ValueError("请填写基础地址，去掉末尾的 /chat/completions 或 /audio/transcriptions。")
+    return base
+
+
+def check_gateway_key(key: str) -> None:
+    if re.match(r"(?i)^bearer\s+", key.strip()):
+        raise ValueError("请只填写原始密钥，去掉 Bearer 前缀。")
+    if not re.fullmatch(r"[!-~]{1,4096}", key.strip()):
+        raise ValueError("请检查独立网关密钥格式。")
+
+
 def _protected(root: Path, base: str, key: str) -> dict:
     if not base:
         if key:
             raise ValueError("独立网关需要填写接口地址。")
         return {"source": "shared"}
-    base = _endpoint(base)
+    base = gateway_base(base)
     if not key.strip():
         current = _gateway(root)
         if current.get("base") != base:
             raise ValueError("启用或更换独立网关时，请输入该地址专用的密钥。")
         return current
-    if not re.fullmatch(r"[!-~]{1,4096}", key.strip()):
-        raise ValueError("请检查独立网关密钥格式。")
+    check_gateway_key(key)
     try:
         import win32crypt
 

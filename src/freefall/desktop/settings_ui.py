@@ -131,6 +131,7 @@ def _card(page, title, info=""):
 
 class SettingsPage(QWidget):
     saved = Signal(dict)
+    save_failed = Signal(str)
 
     def __init__(self, root: Path, parent=None):
         super().__init__(parent)
@@ -149,7 +150,7 @@ class SettingsPage(QWidget):
         self.language_box = language_box()
         self.language_box.setAccessibleName("界面语言")
         self.language_box.setToolTip("选择后立即生效并自动保存。")
-        self.language_box.setMinimumWidth(160)
+        self.language_box.setMinimumWidth(130)
         language_label.setBuddy(self.language_box)
         toolbar.addWidget(language_label)
         toolbar.addWidget(self.language_box)
@@ -157,6 +158,11 @@ class SettingsPage(QWidget):
         self.guide_button = QPushButton("重看使用引导")
         self.guide_button.setObjectName("text")
         self.guide_button.setCursor(Qt.PointingHandCursor)
+        self.gateway_guide_button = QPushButton("配置 API")
+        self.gateway_guide_button.setToolTip("网关设置引导")
+        self.gateway_guide_button.setObjectName("text")
+        self.gateway_guide_button.setCursor(Qt.PointingHandCursor)
+        toolbar.addWidget(self.gateway_guide_button)
         toolbar.addWidget(self.guide_button)
         body.addLayout(toolbar)
         self.tabs = QTabWidget()
@@ -176,6 +182,7 @@ class SettingsPage(QWidget):
         self.feedback.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
         footer.addWidget(self.feedback, 1)
         reload_button = QPushButton("重新加载")
+        self.reload_button = reload_button
         reload_button.clicked.connect(self.reload)
         footer.addWidget(reload_button)
         self.save_button = QPushButton("保存设置")
@@ -230,6 +237,8 @@ class SettingsPage(QWidget):
         self.url.setPlaceholderText("https://gateway.example.com/v1")
         self.secret = QLineEdit()
         self.secret.setEchoMode(QLineEdit.EchoMode.Password)
+        # A draft key must not follow the user to a different server.
+        self.url.textEdited.connect(self.secret.clear)
         self.secret.setPlaceholderText("更换网关后需输入新密钥")
         _row(custom, "接口地址", self.url, wide=True)
         _row(custom, "专用密钥", self.secret, wide=True)
@@ -242,6 +251,10 @@ class SettingsPage(QWidget):
         self.custom.setVisible(custom)
         self.shared.setVisible(not custom)
         self.secret.clear()
+        if custom and self._feedback_text == "切换到共享配置并保存会清除独立密钥。":
+            self._message("模型与执行设置对后续任务生效。")
+        if not custom and getattr(self, "_saved_custom", False):
+            self._message("切换到共享配置并保存会清除独立密钥。")
 
     def _engine(self, page):
         execution = _card(page, "任务执行", "暂停期间不计时。模型连接仅在本轮尚未派发操作时自动重试。")
@@ -308,6 +321,7 @@ class SettingsPage(QWidget):
             self.hotkeys[key] = edit
             _row(shortcuts, title, edit)
         reset = QPushButton("恢复默认快捷键")
+        self.reset_hotkeys = reset
         reset.clicked.connect(lambda: self._set_hotkeys(DEFAULTS["hotkeys"]))
         shortcuts.addWidget(reset, alignment=Qt.AlignmentFlag.AlignRight)
         data = _card(page, "本地数据", "仅保留必要的任务与结果摘要。缩短保留期可能使较早的记录被清理。")
@@ -386,6 +400,7 @@ class SettingsPage(QWidget):
         except ValueError as exc:
             self._message(str(exc), error=True)
             current = ""
+        self._saved_custom = bool(current)
         self.url.setText(current)
         self.source.setCurrentIndex(int(bool(current)))
         self._source_changed()
@@ -413,6 +428,7 @@ class SettingsPage(QWidget):
                 self.root, prefs, changes, self.url.text() if custom else "", self.secret.text() if custom else ""
             )
             self.secret.clear()
+            self._saved_custom = custom
             if not custom:
                 self.url.clear()
             self._snapshot = (self.root / "freefall-windows.toml").read_bytes()
@@ -420,5 +436,7 @@ class SettingsPage(QWidget):
             self.saved.emit(saved)
         except (OSError, tomllib.TOMLDecodeError):
             self._message("保存失败，请检查配置文件格式和目录写入权限。", error=True)
+            self.save_failed.emit(self._feedback_text)
         except ValueError as exc:
             self._message(str(exc), error=True)
+            self.save_failed.emit(self._feedback_text)

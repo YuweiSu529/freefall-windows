@@ -5,6 +5,9 @@ from functools import lru_cache
 import re
 from string import Formatter
 
+from .guide_records import STRINGS as GUIDE_RECORDS
+from .guide_settings import STRINGS as GUIDE_SETTINGS
+from .guide_simulation import STRINGS as GUIDE_SIMULATION
 from .strings_app import STRINGS as APP
 from .strings_settings import STRINGS as SETTINGS
 from .strings_feedback import STRINGS as FEEDBACK
@@ -15,7 +18,7 @@ LANGUAGES = {
     "ko": "한국어", "fr": "Français", "de": "Deutsch", "es": "Español", "ru": "Русский",
 }
 CODES = tuple(LANGUAGES)
-CATALOG = {**SETTINGS, **FEEDBACK, **WINDOW, **APP}
+CATALOG = {**GUIDE_RECORDS, **GUIDE_SETTINGS, **GUIDE_SIMULATION, **SETTINGS, **FEEDBACK, **WINDOW, **APP}
 _current = CODES[0]
 
 

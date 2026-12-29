@@ -1,12 +1,19 @@
-"""A keyboard-accessible, in-window tour. The cutout is visual only, never click-through."""
+"""A keyboard-accessible, in-window tour. Only the current setup field accepts input."""
 
 from __future__ import annotations
 
-from PySide6.QtCore import QEvent, QPoint, QRect, QRectF, Qt, Signal
-from PySide6.QtGui import QColor, QPainter, QPainterPath, QPen, QPolygonF
-from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
+from PySide6.QtCore import QEvent, QPoint, QRect, QRectF, Qt, QTimer, Signal
+from PySide6.QtGui import QColor, QPainter, QPainterPath, QPen, QPolygonF, QRegion
+from PySide6.QtWidgets import (
+    QFrame, QHBoxLayout, QLabel, QLineEdit, QPushButton, QTableWidget, QVBoxLayout, QWidget,
+)
 
-from .i18n import language, language_box, tr
+from .guide_library import GuideLibrary, PAGES, TABS, TOPICS, home_steps
+from .guide_records import record_steps
+from .guide_settings import settings_steps
+from .guide_simulation import create_simulation
+from .i18n import bind_ui, language, language_box, message, tr
+from .preferences import check_gateway_key, gateway_base, model_spec
 from .style import icon
 
 
@@ -21,13 +28,46 @@ class Spotlight(QWidget):
         self.active = False
         self.index = 0
         self.highlight = QRect()
-        self.steps = (
+        self.gateway = False
+        self.simulation = None
+        self.topic = "overview"
+        self.library = GuideLibrary(self)
+        self.library.closed.connect(lambda: self.end("done"))
+        self._error = ""
+        self._overview = (
             (main.edit, "task", "写下你想完成的任务"),
             (main.mode, "check", "先确认执行模式"),
             (main.bar_button, "float", "随时暂停或接管"),
             (main.items[2], "history", "在历史记录里找回答案"),
             (main.items[6], "settings", "连接你的模型"),
         )
+        settings = main.settings
+        self.steps = self._overview
+        self._setup = (
+            (settings.source, "settings", "使用自己的 URL 和 Key",
+             "选择「独立 HTTPS 网关」，无需 model_info.txt。可直接操作高亮区域。仅点击「保存设置」才会写入网关配置。"),
+            (settings.url, "route", "填写接口地址",
+             "填服务商提供的 HTTPS 基础地址，例如 https://api.example.com/v1。程序会自动追加 /chat/completions，地址里不要放密钥。"),
+            (settings.secret, "check", "填写专用密钥",
+             "粘贴原始 Key，不加 Bearer。首次配置或更换地址要填新密钥。同一地址留空会沿用已保存的密钥。"),
+            (settings.models["provider"], "task", "选择规划模型",
+             "填写新网关支持的模型 ID。规划模型要能看懂截图并决定下一步操作。请核对全部四个模型。"),
+            (settings.models["decider"], "check", "选择判断模型",
+             "这个模型负责判断风险和核验结果。选择能理解画面、稳定输出结构化结果的模型。"),
+            (settings.models["grounder"], "route", "选择定位模型",
+             "需要更精细的定位时会使用这个模型。请选择能读图并返回坐标的视觉模型。"),
+            (settings.models["stt"], "mic", "选择语音模型",
+             "填语音转写模型的 ID。只用键盘也要保留一个有效格式的 ID。使用语音时，网关需要支持 /audio/transcriptions。"),
+            (settings.save_button, "check", "保存并验证",
+             "点击高亮按钮保存所有设置。密钥框清空属正常。保存不测试连接，请在无敏感内容的画面上用「预演」验证。"),
+        )
+        self._layout_timer = QTimer(self, singleShot=True)
+        self._layout_timer.timeout.connect(self.place)
+        for i in range(settings.tabs.count()):
+            area = settings.tabs.widget(i)
+            area.verticalScrollBar().valueChanged.connect(self._schedule_place)
+            area.viewport().installEventFilter(self)
+        settings.source.currentIndexChanged.connect(self._source_changed)
         self.setAttribute(Qt.WA_NoMousePropagation)
         self.card = QFrame(self)
         self.card.setObjectName("guideCard")
@@ -68,13 +108,17 @@ class Spotlight(QWidget):
         box.addSpacing(19)
         footer = QHBoxLayout()
         footer.setSpacing(9)
+        self.directory_button = self._button("教程目录", None, "guideLink")
+        footer.addWidget(self.directory_button)
         self.progress = []
-        for _ in self.steps:
+        for _ in self._overview:
             mark = QWidget()
             mark.setFixedSize(7, 7)
             mark.setAttribute(Qt.WA_StyledBackground)
             self.progress.append(mark)
             footer.addWidget(mark)
+        self.api_button = self._button("配置 API", None, "guideLink")
+        footer.addWidget(self.api_button)
         footer.addStretch()
         self.back_button = self._button("上一步", self.previous, "guideBack")
         self.next_button = self._button("下一步", self.advance, "guideNext")
@@ -82,7 +126,7 @@ class Spotlight(QWidget):
         footer.addWidget(self.next_button)
         box.addLayout(footer)
         main.installEventFilter(self)
-        for target, _, _ in self.steps:
+        for target, *_ in (*self._overview, *self._setup):
             target.installEventFilter(self)
 
     @staticmethod
@@ -91,15 +135,26 @@ class Spotlight(QWidget):
         button.setAutoDefault(False)
         button.setObjectName(name)
         button.setCursor(Qt.PointingHandCursor)
-        button.clicked.connect(action)
+        if action is not None:
+            button.clicked.connect(action)
         return button
 
     @property
     def target(self):
-        return self.steps[self.index][0]
+        widget = self.steps[self.index][0]
+        if isinstance(widget, QTableWidget):
+            return widget.horizontalHeader().viewport()
+        return widget
 
     def _description(self):
         ui = self.main.ui
+        if self.topic != "overview":
+            if self._error:
+                return message(self._error)
+            text = tr(self.steps[self.index][3])
+            if ui.controller.fixture and self.target is self.main.settings.secret:
+                text = tr("演示使用独立配置。请勿在此填写真实密钥，请在正常启动后配置。") + "\n" + text
+            return text
         shortcut = ui.prefs["hotkeys"]["pause"]
         pause = tr("也可以按 {0} 暂停或继续。", shortcut) if shortcut else ""
         if ui.controller.fixture:
@@ -119,27 +174,113 @@ class Spotlight(QWidget):
         )[self.index]
         return tr(content, pause) if self.index == 2 else tr(content)
 
-    def begin(self):
+    def _source_changed(self):
+        if self.active and self.gateway and self.index == 0:
+            self.render_step()
+
+    def save_failed(self, error):
+        if self.active and self.gateway:
+            self._error = error
+            # A blank walkthrough is fine. Saving, however, needs a usable profile.
+            settings = self.main.settings
+            if not settings.url.text().strip():
+                self.index = 1
+            elif error == "启用或更换独立网关时，请输入该地址专用的密钥。":
+                self.index = 2
+            else:
+                for index, field in enumerate(settings.models.values(), 3):
+                    if not field.text().strip():
+                        self.index = index
+                        break
+            self.render_step()
+
+    def _remove_simulation(self):
+        if self.simulation is not None:
+            self.main.pages.removeWidget(self.simulation)
+            self.simulation.deleteLater()
+            self.simulation = None
+
+    def begin(self, topic="overview"):
         self.active = True
+        self.topic = topic
+        self.gateway = topic == "gateway"
+        self._error = ""
+        self.clearMask()
+        self._remove_simulation()
         self.index = 0
-        self.setGeometry(self.main.rect())
+        main = self.main
+        self.card.hide()
+        self.library.hide()
+        self.steps = self._overview
+        if topic == "directory":
+            main.go(self.main.ui._guide_page)
+        elif topic in TABS:
+            main.go(6)
+            main.settings.tabs.setCurrentIndex(TABS[topic])
+            self.steps = self._setup if self.gateway else settings_steps(main, topic)
+        elif topic in ("bar", "result"):
+            self.simulation, self.steps = create_simulation(main, topic)
+            main.pages.addWidget(self.simulation)
+            main.pages.setCurrentWidget(self.simulation)
+        elif topic in PAGES:
+            main.go(PAGES[topic])
+            self.steps = home_steps(main) if topic == "home" else record_steps(main, topic)
+        else:
+            main.go(0)
+        self.setGeometry(main.rect())
         self.render_step()
         self.show()
         self.raise_()
-        self.next_button.setFocus(Qt.OtherFocusReason)
+        if topic == "directory":
+            self.library.show()
+            self.library.buttons["gateway"].setFocus(Qt.OtherFocusReason)
+        else:
+            self.card.show()
+            self.next_button.setFocus(Qt.OtherFocusReason)
+        self._schedule_place()
 
     def end(self, reason="cancel"):
         if self.active:
             self.active = False
+            self._layout_timer.stop()
             self.hide()
+            self.clearMask()
+            self._remove_simulation()
             self.finished.emit(reason)
+            self.steps = self._overview
+            self.index = 0
 
     def previous(self):
         if self.index:
+            self._error = ""
             self.index -= 1
             self.render_step()
 
+    def _check_field(self):
+        if not isinstance(self.target, QLineEdit) or not self.target.text().strip():
+            return
+        settings = self.main.settings
+        if self.target is settings.url:
+            gateway_base(settings.url.text())
+        elif self.target is settings.secret:
+            check_gateway_key(settings.secret.text())
+        else:
+            for role, field in settings.models.items():
+                if self.target is field:
+                    model_spec(role, field.text())
+
     def advance(self):
+        if self.gateway:
+            try:
+                self._check_field()
+            except ValueError as exc:
+                self._error = str(exc)
+                self.render_step()
+                return
+        if self.gateway and self.index == 0:
+            source = self.main.settings.source
+            source.setCurrentIndex(source.findData("custom"))
+        self._error = ""
         if self.index == len(self.steps) - 1:
             self.end("done")
         else:
@@ -150,6 +291,13 @@ class Spotlight(QWidget):
         if not self.active:
             return
         dark = self.main.ui.dark
+        if self.topic == "directory":
+            self.library.render(dark)
+            self.place()
+            return
+        if self.simulation is not None:
+            bind_ui(self.simulation)
+            self.main.title.setText(tr(TOPICS[self.topic][1]))
         self.paper = QColor("#1c293e" if dark else "#ffffff")
         accent, tint, text, muted, edge = (
             ("#9ec6ff", "#283f63", "#f4f8ff", "#c0cfe4", "#425573") if dark else
@@ -171,9 +319,14 @@ class Spotlight(QWidget):
             QPushButton#guideNext:hover {{background:#174dce;}}
             QPushButton#guideBack:focus, QPushButton#guideLink:focus {{background:{tint};color:{accent};}}
         """)
-        _, symbol, title = self.steps[self.index]
+        _, symbol, title = self.steps[self.index][:3]
         self.symbol.setPixmap(icon(symbol, accent, 19).pixmap(19))
-        self.counter.setText(f"{tr('使用引导')}   {self.index + 1} / {len(self.steps)}")
+        caption = tr("网关设置引导" if self.gateway else
+                     "使用引导" if self.topic == "overview" else TOPICS[self.topic][1])
+        count = f"{self.index + 1} / {len(self.steps)}"
+        caption = self.counter.fontMetrics().elidedText(caption, Qt.ElideRight, 176)
+        self.counter.setText(f"{caption}   {count}")
+        self.directory_button.setText(tr("教程目录"))
         self.heading.setText(tr(title))
         self.body.setText(self._description())
         self.next_button.setAccessibleDescription("  ".join([self.counter.text(), self.heading.text(), self.body.text()]))
@@ -185,26 +338,72 @@ class Spotlight(QWidget):
         self.next_button.setToolTip(tr("继续 (Enter 或 →)"))
         last = self.index == len(self.steps) - 1
         self.skip_button.setVisible(not last)
-        self.settings_button.setVisible(last)
+        self.settings_button.setVisible(last and self.topic == "overview")
+        self.api_button.setVisible(self.topic == "overview" and (self.index == 0 or last))
+        self.api_button.setText(tr("配置 API"))
+        self.api_button.setToolTip(tr("网关设置引导"))
         self.back_button.setVisible(self.index > 0)
-        self.next_button.setText(tr("完成" if last else "下一步  →"))
+        if self.gateway and last:
+            action = "结束引导"
+        elif self.gateway and self.index == 0 and self.main.settings.source.currentData() == "shared":
+            action = "使用独立网关"
+        else:
+            action = "完成" if last else "下一步  →"
+        self.next_button.setText(tr(action))
+        self.body.setStyleSheet("color:#db5364;" if self._error else "")
         for i, mark in enumerate(self.progress):
+            mark.setVisible(self.topic == "overview" and 0 < self.index < len(self.steps) - 1)
             mark.setFixedWidth(22 if i == self.index else 7)
             mark.setStyleSheet(f"background:{accent if i == self.index else edge};border-radius:3px;")
         self.place()
-        self.next_button.setFocus(Qt.OtherFocusReason)
+        self._schedule_place()
+        focus = self.target if self.gateway and isinstance(self.target, QLineEdit) else self.next_button
+        focus.setFocus(Qt.OtherFocusReason)
+
+    def _schedule_place(self):
+        if self.active:
+            self._layout_timer.start(0)
 
     def place(self):
         """Use Qt logical coordinates, including when the window moves between displays."""
         if not self.active:
             return
+        if self.topic == "directory":
+            w, h = min(self.width() - 42, 870), min(self.height() - 36, 546)
+            self.library.setGeometry((self.width() - w) // 2, (self.height() - h) // 2, w, h)
+            self.update()
+            return
         target = self.target
-        self.highlight = QRect(target.mapTo(self.main, QPoint()), target.size()).adjusted(-5, -5, 5, 5)
-        rect = self.highlight
         w, pad, gap = (424 if language().startswith("zh") else 480), 18, 21
+        if self.topic != "overview":
+            w = min(self.width() - 2 * pad, 582)
         self.card.layout().invalidate()
-        h = self.card.layout().totalHeightForWidth(w)
-        h = max(h, self.card.minimumSizeHint().height())
+        h = max(self.card.layout().totalHeightForWidth(w), self.card.minimumSizeHint().height())
+
+        def bounds(widget):
+            return QRect(widget.mapTo(self.main, QPoint()), widget.size())
+
+        actual = bounds(target)
+        if self.topic in TABS:
+            area = self.main.settings.tabs.widget(TABS[self.topic])
+            if area.isAncestorOf(target):
+                area.widget().layout().activate()
+                area.ensureWidgetVisible(target, 2, 14)
+                actual = bounds(target)
+                # Leave room above or below the field for a translated card on small screens.
+                margin = h + gap + pad + 6
+                if actual.top() < margin and self.height() - actual.bottom() < margin:
+                    bar = area.verticalScrollBar()
+                    delta = actual.bottom() + margin - self.height()
+                    if bar.value() + delta > bar.maximum():
+                        delta = actual.top() - margin
+                    bar.setValue(bar.value() + delta)
+                    actual = bounds(target)
+                actual = actual.intersected(bounds(area.viewport()))
+            if self.gateway:
+                self.setMask(QRegion(self.rect()).subtracted(QRegion(actual)))
+        self.highlight = actual.adjusted(-5, -5, 5, 5)
+        rect = self.highlight
         center = rect.center()
         if target in (self.main.bar_button, self.main.items[2], self.main.items[6]):
             self.side = "right"
@@ -229,6 +428,10 @@ class Spotlight(QWidget):
             return
         p = QPainter(self)
         p.setRenderHint(QPainter.Antialiasing)
+        if self.topic == "directory":
+            p.fillRect(self.rect(), QColor(5, 14, 34, 155))
+            p.end()
+            return
         mask = QPainterPath()
         mask.addRect(QRectF(self.rect()))
         hole = QRectF(self.highlight)
@@ -257,8 +460,8 @@ class Spotlight(QWidget):
         p.end()
 
     def eventFilter(self, obj, event):
-        if self.active and obj is self.target and event.type() in (QEvent.Move, QEvent.Resize):
-            self.place()
+        if self.active and event.type() in (QEvent.Move, QEvent.Resize):
+            self._schedule_place()
         if self.active and obj is self.main:
             if event.type() == QEvent.Hide:
                 self.end()
@@ -271,20 +474,42 @@ class Spotlight(QWidget):
         if not self.active or not isinstance(obj, QWidget) or obj.window() is not self.main:
             return False
         kind = event.type()
+        editing = self.gateway and obj is self.target
         if kind == QEvent.KeyPress:
             key = event.key()
-            if obj is self.language_box and key not in (Qt.Key_Tab, Qt.Key_Backtab, Qt.Key_Escape):
+            if editing and key not in (Qt.Key_Tab, Qt.Key_Backtab, Qt.Key_Escape):
+                if key in (Qt.Key_Enter, Qt.Key_Return) and isinstance(obj, QLineEdit):
+                    if not event.isAutoRepeat():
+                        self.advance()
+                    return True
+                return False
+            if key == Qt.Key_F1:
+                self.main.ui.open_library()
+                return True
+            if obj in (self.language_box, self.library.language_box) and key not in (Qt.Key_Tab, Qt.Key_Backtab, Qt.Key_Escape):
                 return False
             if key in (Qt.Key_Tab, Qt.Key_Backtab):
-                buttons = [b for b in (self.language_box, self.skip_button, self.settings_button,
-                                       self.back_button, self.next_button)
-                           if b.isVisible()]
+                controls = [self.language_box, self.skip_button, self.settings_button,
+                            self.api_button, self.directory_button, self.back_button, self.next_button]
+                if self.topic == "directory":
+                    controls = self.library.controls()
+                if self.gateway:
+                    controls.insert(0, self.target)
+                buttons = [b for b in controls if b.isVisible() and b.isEnabled()]
                 current = buttons.index(obj) if obj in buttons else 0
                 step = -1 if key == Qt.Key_Backtab or event.modifiers() & Qt.ShiftModifier else 1
                 buttons[(current + step) % len(buttons)].setFocus(Qt.TabFocusReason)
             elif not event.isAutoRepeat():
                 if key == Qt.Key_Escape:
                     self.end("skip")
+                elif self.topic == "directory":
+                    tiles = list(self.library.buttons.values())
+                    shifts = {Qt.Key_Left: -1, Qt.Key_Right: 1, Qt.Key_Down: 3, Qt.Key_Up: -3}
+                    if key in shifts and obj in tiles:
+                        tiles[(tiles.index(obj) + shifts[key]) % len(tiles)].setFocus(Qt.TabFocusReason)
+                    elif key in (Qt.Key_Return, Qt.Key_Enter, Qt.Key_Space) and isinstance(obj, QPushButton):
+                        if self.library.isAncestorOf(obj):
+                            obj.click()
                 elif key == Qt.Key_Left:
                     self.previous()
                 elif key == Qt.Key_Right:
@@ -295,7 +520,7 @@ class Spotlight(QWidget):
                     else:
                         self.advance()
             return True
-        if not self.isAncestorOf(obj) and obj is not self:
+        if not editing and not self.isAncestorOf(obj) and obj is not self:
             return kind in (QEvent.MouseButtonPress, QEvent.MouseButtonRelease, QEvent.MouseButtonDblClick,
                             QEvent.Wheel, QEvent.ContextMenu, QEvent.InputMethod, QEvent.Drop, QEvent.Shortcut)
         return False

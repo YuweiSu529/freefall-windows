@@ -370,7 +370,9 @@ class MainWindow(QMainWindow):
         content.setSpacing(16)
         self.title = label("", "pageTitle")
         self.state = label("就绪", "status")
-        content.addLayout(row(self.title, None, self.state))
+        self.library_button = button("教程目录", ui.open_library, "text", "book")
+        self.library_button.setToolTip("F1")
+        content.addLayout(row(self.title, None, self.library_button, self.state))
         self.pages = QStackedWidget()
         content.addWidget(self.pages, 1)
         main.addLayout(content, 1)
@@ -387,6 +389,12 @@ class MainWindow(QMainWindow):
         self.mode.setCurrentIndex(int(ui.prefs["mode"] == "dry-run"))
         self.mode.currentIndexChanged.connect(self._mode_changed)
         self.go(0)
+
+    def keyPressEvent(self, event):
+        if event.key() == Qt.Key_F1 and not event.isAutoRepeat():
+            self.ui.open_library()
+            return
+        super().keyPressEvent(event)
 
     def _page(self):
         page = QWidget()
@@ -481,21 +489,26 @@ class MainWindow(QMainWindow):
         self.queue = Table(["顺序", "任务", "模式", "加入时间"], 1)
         body.addWidget(self.queue)
         self.continue_queue = button("继续队列", self.continue_pending, "primary")
-        body.addLayout(row(button("上移", lambda: self.move_job(-1)), button("下移", lambda: self.move_job(1)),
-                           button("取消排队", self.cancel, "danger"), None, self.continue_queue))
+        self.move_up = button("上移", lambda: self.move_job(-1))
+        self.move_down = button("下移", lambda: self.move_job(1))
+        self.cancel_queued = button("取消排队", self.cancel, "danger")
+        body.addLayout(row(self.move_up, self.move_down, self.cancel_queued, None, self.continue_queue))
 
     def _history(self):
         body = self._page()
         self.filter = QLineEdit()
         self.filter.setPlaceholderText("搜索任务或结果")
         self.filter.textChanged.connect(self.refresh)
-        body.addLayout(row(self.filter, button("打开详情", self.show_history), button("编辑重跑", self.reuse)))
+        self.details_button = button("打开详情", self.show_history)
+        self.reuse_button = button("编辑重跑", self.reuse)
+        body.addLayout(row(self.filter, self.details_button, self.reuse_button))
         self.past = Table(["任务", "结果", "完成时间", "耗时", "Token"])
         self.past.cellDoubleClicked.connect(lambda *_: self.show_history())
         body.addWidget(self.past)
         self.retention = label("", "muted", True)
-        body.addLayout(row(self.retention, None, button("删除截图", lambda: self.remove(True)),
-                           button("删除记录", lambda: self.remove(False), "danger")))
+        self.delete_image = button("删除截图", lambda: self.remove(True))
+        self.delete_record = button("删除记录", lambda: self.remove(False), "danger")
+        body.addLayout(row(self.retention, None, self.delete_image, self.delete_record))
 
     def _explore(self):
         body = self._page()
@@ -514,7 +527,8 @@ class MainWindow(QMainWindow):
         self.routes = Table(["匹配状态", "累计核验次数", "最近核验"])
         body.addWidget(self.routes)
         self.route_count = label("", "muted")
-        body.addLayout(row(self.route_count, None, button("清空路线记忆", self.forget, "danger")))
+        self.clear_routes = button("清空路线记忆", self.forget, "danger")
+        body.addLayout(row(self.route_count, None, self.clear_routes))
 
     def _stats(self):
         body = self._page()

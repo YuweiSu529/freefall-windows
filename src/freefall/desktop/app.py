@@ -100,14 +100,20 @@ class Desktop(QObject):
         self.guide = Spotlight(self.main)
         self._guide_pending = (not test if onboarding is None else onboarding) and not self.prefs["guide_seen"]
         self._guide_page = 0
+        self._overview_started = False
         self._restore_bar = False
         self.guide.finished.connect(self._guide_finished)
+        self.guide.library.requested.connect(self._open_guide)
+        self.guide.directory_button.clicked.connect(self.open_library)
         self.main.settings.guide_button.clicked.connect(self.start_guide)
+        self.main.settings.gateway_guide_button.clicked.connect(self.start_gateway_guide)
+        self.guide.api_button.clicked.connect(self.start_gateway_guide)
+        self.main.settings.save_failed.connect(self.guide.save_failed)
         self.main.pages.currentChanged.connect(self._guide_on_home)
         self.tray = QSystemTrayIcon(icon(size=40), self)
         self.menu = QMenu()
         self._tray_actions()
-        for box in (self.guide.language_box, self.main.settings.language_box):
+        for box in (self.guide.language_box, self.guide.library.language_box, self.main.settings.language_box):
             box.currentIndexChanged.connect(self.change_language)
         self._translate()
         self._connect()
@@ -158,7 +164,7 @@ class Desktop(QObject):
         self.refresh()
 
     def _translate(self):
-        for box in (self.guide.language_box, self.main.settings.language_box):
+        for box in (self.guide.language_box, self.guide.library.language_box, self.main.settings.language_box):
             with QSignalBlocker(box):
                 box.setCurrentIndex(CODES.index(language()))
         bind_ui(self.main)
@@ -175,7 +181,8 @@ class Desktop(QObject):
     def _apply(self, activate_keys=True):
         skin = stylesheet(self.dark)
         self.main.setStyleSheet(skin)
-        self.main.go(self.main.pages.currentIndex())
+        if self.guide.simulation is None:
+            self.main.go(self.main.pages.currentIndex())
         self.bar.apply_settings({**self.prefs, "theme": "dark" if self.dark else "light"})
         for card in self.cards:
             card.setStyleSheet(skin)
@@ -285,6 +292,8 @@ class Desktop(QObject):
     def settings_saved(self, data):
         previous = self.prefs["autostart"]
         self.prefs.update(data)
+        if self.guide.active and self.guide.gateway:
+            self.guide.end("saved")
         self.auto_approve = bool(load_profile(self.root).get("auto_approve_live", False))
         if previous != self.prefs["autostart"] and not self.test:
             try:
@@ -358,7 +367,7 @@ class Desktop(QObject):
         def reveal():
             self.bar._remember_foreground()
             if page is not None:
-                if page != 0:
+                if self.guide.active and page != self.main.pages.currentIndex():
                     self.guide.end()
                 self.main.go(page)
             self.main.showNormal()
@@ -373,24 +382,46 @@ class Desktop(QObject):
                     or self.confirm_box or self.guide.active)
 
     def _guide_on_home(self, index):
-        if index == 0 and self._guide_pending and self.main.isVisible():
+        if index == 0 and self._guide_pending and not self.guide.active and self.main.isVisible():
             self.start_guide()
 
     def start_guide(self):
-        if not self._can_guide() or not self.main.isVisible():
+        self._open_guide("overview")
+
+    def start_gateway_guide(self):
+        self._open_guide("gateway")
+
+    def open_library(self):
+        self._open_guide("directory")
+
+    def _open_guide(self, topic):
+        if not self.main.isVisible() or self.closing:
             return
-        self._guide_pending = False
-        self._guide_page = self.main.pages.currentIndex()
-        self._restore_bar = self.bar.isVisible()
-        self.bar.hide()
-        self.main.go(0)
+        tabs = self.main.settings.tabs
+        if not self.guide.active:
+            if not self._can_guide():
+                return
+            self._overview_started = False
+            self._guide_page = self.main.pages.currentIndex()
+            self._guide_tab = tabs.currentIndex()
+            self._guide_scroll = [tabs.widget(i).verticalScrollBar().value() for i in range(tabs.count())]
+            self._restore_bar = self.bar.isVisible()
+            self.bar.hide()
+        if topic == "overview":
+            self._guide_pending = False
+            self._overview_started = True
         self.main.activateWindow()
-        self.guide.begin()
+        self.guide.begin(topic)
+
+    def _enable_guides(self, enabled):
+        self.main.library_button.setEnabled(enabled)
+        self.main.settings.guide_button.setEnabled(enabled)
+        self.main.settings.gateway_guide_button.setEnabled(enabled)
 
     def _guide_finished(self, reason):
         if self.closing:
             return
-        if reason != "cancel" and not self.prefs["guide_seen"]:
+        if self._overview_started and reason != "cancel" and not self.prefs["guide_seen"]:
             try:
                 save_preferences(self.root, {"guide_seen": True})
             except OSError:
@@ -398,12 +429,16 @@ class Desktop(QObject):
             else:
                 self.prefs["guide_seen"] = True
         if not self.controller.active:
-            self.main.settings.guide_button.setEnabled(self._can_guide())
-            if reason == "settings":
+            self._enable_guides(self._can_guide())
+            tabs = self.main.settings.tabs
+            if reason == "settings" or self.guide.gateway:
                 self.main.go(6)
-                self.main.settings.tabs.setCurrentIndex(0)
+                tabs.setCurrentIndex(0)
             else:
+                tabs.setCurrentIndex(self._guide_tab)
                 self.main.go(self._guide_page)
+                for i, scroll in enumerate(self._guide_scroll):
+                    tabs.widget(i).verticalScrollBar().setValue(scroll)
             if self._restore_bar and not self.hidden_by_user:
                 self.bar.show()
 
@@ -446,13 +481,13 @@ class Desktop(QObject):
 
     def _recording(self, active):
         self.recording = active
-        self.main.settings.guide_button.setEnabled(not active and not self.controller.active)
+        self._enable_guides(not active and not self.controller.active)
         self.main.mic.setText(tr("  松开转写" if active else "  按住说话"))
         self.main._enable()
         self.bar.set_recording(active)
 
     def _processing(self, active):
-        self.main.settings.guide_button.setEnabled(not active and not self.controller.active)
+        self._enable_guides(not active and not self.controller.active)
         self.main.mic.setText(tr("正在转写" if active else "  按住说话"))
         self.main.mic.setEnabled(not active)
 
@@ -503,7 +538,7 @@ class Desktop(QObject):
             return
         if self.controller.active:
             self.guide.end()
-        self.main.settings.guide_button.setEnabled(self._can_guide())
+        self._enable_guides(self._can_guide())
         self._bar_state()
         self.main.refresh()
         state = self.controller.active.state if self.controller.active else "idle"

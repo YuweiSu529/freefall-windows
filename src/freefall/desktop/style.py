@@ -5,6 +5,7 @@ from PySide6.QtGui import QIcon, QPainter, QPixmap
 from PySide6.QtSvg import QSvgRenderer
 
 PATHS = {
+    "book": "M12 6Q7 3 2 5v14q5-2 10 1 5-3 10-1V5Q17 3 12 6v14",
     "task": "M4 4h11v5h5v11H4z M15 4l5 5 M8 12h6 M8 16h4",
     "queue": "M9 6h11M9 12h11M9 18h11M4 6h.5M4 12h.5M4 18h.5",
     "history": "M3 5v5h5 M4 10a8.5 8.5 0 1 1 1 7 M12 7v6l3 2",
