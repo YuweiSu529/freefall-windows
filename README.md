@@ -4,6 +4,14 @@
 
 ![中文任务工作台，使用模拟数据](docs/workbench.png)
 
+## 首次使用与语言选择
+
+工作台会用五步聚光灯引导介绍任务输入、执行模式、悬浮条、历史记录和设置。使用左右方向键、Enter 或按钮翻页，Esc 跳过。完成或跳过后会记住选择。关闭窗口会中断引导，下次启动仍可查看。使用 `--tray` 启动时，打开工作台才会出现引导。
+
+在引导顶部或 **设置中心 → 界面语言** 选择语言。支持简体中文、繁體中文、English、日本語、한국어、Français、Deutsch、Español、Русский。在设置中心点击 **重看使用引导** 可再次打开。演示与正常模式各自保存选择。
+
+切换界面语言无需联网，不会发送或改写任务草稿、配置或历史回答。新任务将使用所选语言作为回复和语音识别偏好，第三方模型支持程度可能不同。
+
 ## 下载 Windows 版
 
 从 [GitHub Releases](https://github.com/YuweiSu529/freefall-windows/releases) 选择预发布版的 **Freefall-Windows-x64.zip**。下载同一版本的 SHA256SUMS 并[核对校验值](docs/release.md#核验下载)。解压到可写目录，在该目录运行 PowerShell 命令 `.\Freefall.exe --demo` 体验演示，或双击 Freefall.exe 进入正常模式。启动器尚未签名。

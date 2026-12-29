@@ -14,6 +14,7 @@ import threading
 import time
 from types import SimpleNamespace
 
+from .i18n import CODES, set_language, tr
 from .privacy import clean, risky
 from .worker_control import DesktopControl, cost_label, risky_resume
 from ..usage import ResourceReport, _peak_mib, current_run, totals
@@ -130,16 +131,19 @@ async def _fixture(control, task, scenario):
     stream = BytesIO()
     Image.new("RGB", (1280, 800), "white").save(stream, "JPEG")
     jpeg = stream.getvalue()
+    def command(verb, text):
+        return verb + " " + json.dumps(text, ensure_ascii=False) + "\n"
+
     actions = [
-        'note "intent 展开考勤管理菜单"\nclick 148 218\n',
-        'note "intent 进入假期余额页面"\nclick 176 306\n',
-        'note "intent 滚动查找调休记录"\nscroll 700 480 0 120\n',
-        'done "剩余调休 13.5 小时\\n总额度 24 小时，已使用 10.5 小时（模拟数据）"\n',
+        command("note", "intent " + tr("展开考勤管理菜单")) + "click 148 218\n",
+        command("note", "intent " + tr("进入假期余额页面")) + "click 176 306\n",
+        command("note", "intent " + tr("滚动查找调休记录")) + "scroll 700 480 0 120\n",
+        command("done", tr("剩余调休 13.5 小时\n总额度 24 小时，已使用 10.5 小时（模拟数据）")),
     ]
     if scenario == "slow":
         actions = ['wait 6000\n'] * 4 + actions
     elif scenario == "ask":
-        actions.insert(1, 'say "请选择要查询的年度（模拟）"\n')
+        actions.insert(1, command("say", tr("请选择要查询的年度（模拟）")))
     judge = FakeDecider({"step_done": 0.05 if scenario == "unverified" else 0.99,
                          "risk": 4 if scenario == "confirm" else 0})
     provider = FakeProvider(script=actions, first_token_s=1.05)
@@ -184,6 +188,8 @@ async def _real(control, task):
 
     start_freefall.configure()
     cfg = load_config(start_freefall.PROFILE)
+    if control.language:
+        cfg.stt_language = control.language
     cfg.dry_run = not control.live
     if not cfg.resource_report:
         current_run.set(None)
@@ -236,11 +242,11 @@ async def _finish(control, fixture):
     elif status == "stopped":
         error, answer = answer or "任务已停止", ""
     elif not control.live and status in {"done", "max_turns", "unverified"}:
-        status, answer = "preview", answer or "预演已结束，未操作桌面"
+        status, answer = "preview", answer or tr("预演已结束，未操作桌面")
     elif status == "done" and not verified:
         status, error = "unverified", "缺少有效的任务完成核验"
     elif status == "done" and answer.startswith("verified complete by step_done"):
-        answer = "已根据最新画面核验任务完成"
+        answer = tr("已根据最新画面核验任务完成")
     elif status == "timeout":
         error = "已达到任务执行时限"
     elif status == "asked":
@@ -280,6 +286,9 @@ async def _main(start, messages, fixture, send):
     if start.get("resume") and (risky(task) or risky_resume(task, start["resume"])):
         raise ValueError("涉及写入、发送或敏感内容的任务不允许自动续跑")
     control = DesktopControl(send, start)
+    requested = start.get("language")
+    control.language = requested if requested in CODES else ""
+    set_language(control.language)
     owner = _owner(control.owner_pid)
     monitor = asyncio.create_task(_watch_owner(control, owner))
     thread = threading.Thread(target=_listen, args=(control, messages), daemon=True)

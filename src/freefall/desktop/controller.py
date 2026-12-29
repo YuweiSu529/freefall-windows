@@ -141,6 +141,7 @@ class Controller(QObject):
                 return
             self._started_input = True
             self.send("start", root=str(self.root), mode=job.mode, task=job.task, owner_pid=os.getpid(),
+                      language=self.prefs.get("language", ""),
                       ui_hidden=True, resume=job.checkpoint, retries=self.prefs.get("retries", 1),
                       evidence=self.prefs["evidence"] and not sensitive(job.task),
                       hotkeys=self.registered())

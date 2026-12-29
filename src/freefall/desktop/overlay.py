@@ -23,6 +23,8 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from .i18n import message, tr
+
 _TOOL = Qt.Tool | Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint
 _STATES = {
     "starting": ("启动中", "#3b82f6"),
@@ -111,15 +113,17 @@ class _Icon(QAbstractButton):
     def __init__(self, kind, title, parent=None):
         super().__init__(parent)
         self.dark = False
+        # These buttons change meaning while the bar stays open.
+        self.setProperty("i18n_skip", True)
         self.set_kind(kind, title)
         self.setFixedSize(32, 32)
         self.setFocusPolicy(Qt.NoFocus)
         self.setCursor(Qt.PointingHandCursor)
 
     def set_kind(self, kind, title):
-        self.kind = kind
-        self.setAccessibleName(title)
-        self.setToolTip(title)
+        self.kind, self.title = kind, title
+        self.setAccessibleName(tr(title))
+        self.setToolTip(self.accessibleName())
         self.update()
 
     def paintEvent(self, event):
@@ -314,6 +318,8 @@ class _Label(QLabel):
 
 def _label(name=""):
     widget = _Label()
+    # Dynamic labels may contain task text. Only translate known status values in _refresh.
+    widget.setProperty("i18n_skip", True)
     widget.setObjectName(name)
     widget.setTextFormat(Qt.PlainText)
     widget.setAttribute(Qt.WA_TransparentForMouseEvents)
@@ -494,7 +500,7 @@ class FloatingBar(QWidget):
         """)
         for icon in self.findChildren(_Icon):
             icon.dark = dark
-            icon.update()
+            icon.set_kind(icon.kind, icon.title)
         self._opacity_for_state()
         self._refresh()
         self._fit(reset=True)
@@ -562,12 +568,13 @@ class FloatingBar(QWidget):
     def _refresh(self):
         state = self._data.get("state", "idle")
         live = self._data.get("mode", "live") == "live"
-        self.badge.setText("LIVE" if live else "预演")
+        self.badge.setText(tr("演示") if self._data.get("demo") else "LIVE" if live else tr("预演"))
         self.badge.setFixedHeight(22)
         ink, bg = ("#ffb5ba", "#502739") if self._dark else ("#cc3346", "#fff0f2")
         if not live:
             ink, bg = ("#abcfff", "#263e64") if self._dark else ("#235fce", "#e9f2ff")
         self.badge.setStyleSheet(f"color:{ink}; background:{bg}; border-radius:7px; font-size:11px; font-weight:700;")
+        self.badge.setFixedWidth(max(42, self.badge.fontMetrics().horizontalAdvance(self.badge.text()) + 12))
         prompt = "交给 Freefall 的任务…"
         if self._busy:
             prompt = ("补充新的信息或要求…", "输入新的任务目标…", "输入下一个任务…")[self._mode]
@@ -575,17 +582,23 @@ class FloatingBar(QWidget):
                 prompt = "输入回复后继续…"
         if self._recording:
             prompt = "正在听，松开后转写…"
-        self.edit.setPlaceholderText(prompt)
+        self.edit.setPlaceholderText(tr(prompt))
         self.send.setEnabled(bool(self.edit.toPlainText().strip()) and not self._recording
                              and (state not in ("pausing", "confirm", "stopping") or self._mode == 2))
-        self.send.setAccessibleName("提交任务" if not self._busy else self.choices[self._mode].text())
+        self.send.setAccessibleName(tr("提交任务") if not self._busy else self.choices[self._mode].text())
         self.send.setToolTip(self.send.accessibleName())
         if not self._busy:
             return
         label, color = _STATES.get(state, ("执行中", "#14b889"))
         self.dot.setStyleSheet(f"background:{color};border-radius:4px;")
-        self.status.setText(label)
-        self.intent.elide(self._data.get("text") or self._data.get("task") or "正在准备")
+        self.status.setText(tr(label))
+        detail = self._data.get("text") or ""
+        # The worker can also ask an arbitrary question. Keep the model's wording.
+        if state != "asked" or detail in (
+            "请在目标应用中手动完成验证，再点击继续。请勿在此输入私人凭据。", "请选择要查询的年度（模拟）",
+        ):
+            detail = message(detail)
+        self.intent.elide(detail or self._data.get("task") or tr("正在准备"))
         seconds = int(self._data.get("elapsed") or 0)
         self.elapsed.setText(f"{seconds // 60:02d}:{seconds % 60:02d}")
         self.pause.setEnabled(state not in ("asked", "confirm", "stopping", "pausing"))
@@ -593,10 +606,10 @@ class FloatingBar(QWidget):
         self.pause.set_kind("play" if state == "paused" else "pause", "继续任务" if state == "paused" else "暂停任务")
         if not self._expanded:
             return
-        self.task.elide(self._data.get("task") or "当前任务")
+        self.task.elide(self._data.get("task") or tr("当前任务"))
         self.question.setVisible(state == "asked")
         if state == "asked":
-            question = " ".join(str(self._data.get("text") or "请补充本次任务的信息").split())
+            question = " ".join(str(detail or tr("请补充本次任务的信息")).split())
             self.question.setText(question if len(question) <= 150 else question[:150] + "…")
         steps = list(self._data.get("steps") or [])[-len(self.steps):]
         for i, line in enumerate(self.steps):
@@ -604,14 +617,14 @@ class FloatingBar(QWidget):
             if i < len(steps):
                 item = steps[i]
                 if isinstance(item, (tuple, list)):
-                    line.elide("   ".join(str(part) for part in item))
+                    line.elide("   ".join(message(str(part)) for part in item))
                 else:
-                    line.elide("·   " + str(item))
+                    line.elide("·   " + message(str(item)))
         turn = self._data.get("turn") or self._data.get("turns") or 0
-        stats = f"第 {turn} 轮     ·     {int(self._data.get('tokens') or 0):,} Token"
+        stats = tr("第 {0} 轮", turn) + f"     ·     {int(self._data.get('tokens') or 0):,} {tr('Token')}"
         if self._data.get("queued"):
-            stats += f"     ·     排队 {self._data['queued']} 项"
-        self.stats.setText(stats)
+            stats += "     ·     " + tr("排队 {0} 项", self._data["queued"])
+        self.stats.elide(stats)
         self._fit()
 
     def _resize_editor(self):
@@ -726,7 +739,13 @@ class FloatingBar(QWidget):
         screen = QApplication.screenAt(self._home) if self._home is not None else QApplication.primaryScreen()
         screen = screen or QApplication.primaryScreen()
         bounds = screen.availableGeometry()
-        width = min(518, bounds.width())
+        # Leave space for the longest translation of the preview badge and mode buttons.
+        editor = max(self.edit.fontMetrics().horizontalAdvance(tr(prompt)) for prompt in (
+            "交给 Freefall 的任务…", "正在听，松开后转写…",
+        ))
+        needed = max(518, sum(b.sizeHint().width() for b in self.choices) + 84,
+                     476 + self.badge.width(), 232 + editor + self.badge.width())
+        width = min(needed, bounds.width())
         self.question.setFixedWidth(max(140, width - 70))
         if self.question.isVisible():
             self.question.setFixedHeight(self.question.heightForWidth(self.question.width()))

@@ -9,17 +9,19 @@ from pathlib import Path
 import sys
 import threading
 
-from PySide6.QtCore import QEvent, QObject, Qt, QTimer, QLockFile
+from PySide6.QtCore import QEvent, QObject, Qt, QTimer, QLockFile, QSignalBlocker
 from PySide6.QtGui import QFont
 from PySide6.QtNetwork import QLocalServer, QLocalSocket
 from PySide6.QtWidgets import QApplication, QMenu, QMessageBox, QSystemTrayIcon
 
 from .controller import Controller
 from .hotkeys import GlobalHotkeys
+from .i18n import CODES, bind_ui, language, message, set_language, tr
 from .jobs import IDLE, LABELS, PAUSED, Ledger
 from .overlay import FloatingBar, exclude_window
 from .preferences import load_preferences, load_profile, save_preferences
 from .privacy import sensitive
+from .spotlight import Spotlight
 from .style import icon, stylesheet
 from .voice import VoiceInput, speak
 from .window import MainWindow, ResultCard
@@ -72,10 +74,11 @@ def single_instance(root):
 
 
 class Desktop(QObject):
-    def __init__(self, app, root, *, fixture="", tray_only=False, test=False):
+    def __init__(self, app, root, *, fixture="", tray_only=False, test=False, onboarding=None):
         super().__init__()
         self.app, self.root, self.test = app, Path(root), test
         self.prefs = load_preferences(self.root)
+        set_language(self.prefs["language"])
         self.auto_approve = bool(load_profile(self.root).get("auto_approve_live", False))
         self.store = Ledger(self.root)
         self.store.prune(self.prefs["retention"])
@@ -94,9 +97,19 @@ class Desktop(QObject):
         self.controller.registered = lambda: self.hotkeys.registered
         self._keys_pending = False
         self.main = MainWindow(self)
+        self.guide = Spotlight(self.main)
+        self._guide_pending = (not test if onboarding is None else onboarding) and not self.prefs["guide_seen"]
+        self._guide_page = 0
+        self._restore_bar = False
+        self.guide.finished.connect(self._guide_finished)
+        self.main.settings.guide_button.clicked.connect(self.start_guide)
+        self.main.pages.currentChanged.connect(self._guide_on_home)
         self.tray = QSystemTrayIcon(icon(size=40), self)
         self.menu = QMenu()
         self._tray_actions()
+        for box in (self.guide.language_box, self.main.settings.language_box):
+            box.currentIndexChanged.connect(self.change_language)
+        self._translate()
         self._connect()
         if not self.test and QSystemTrayIcon.isSystemTrayAvailable():
             self.tray.show()
@@ -111,10 +124,14 @@ class Desktop(QObject):
         self.app.styleHints().colorSchemeChanged.connect(self._system_changed)
         self.app.installEventFilter(self)
         self.refresh()
-        if not tray_only or not self.tray.isVisible():
-            self.bar.show()
-        if not self.tray.isVisible() and not self.test:
-            self.main.show()
+        if self._guide_pending and not tray_only:
+            self.show_main(0)
+            self._restore_bar = True
+        else:
+            if not tray_only or not self.tray.isVisible():
+                self.bar.show()
+            if not self.tray.isVisible() and not self.test:
+                self.main.show()
 
     @property
     def dark(self):
@@ -125,6 +142,35 @@ class Desktop(QObject):
     def _system_changed(self, *_):
         if self.prefs["theme"] == "system":
             self._apply(activate_keys=False)
+
+    def change_language(self, index):
+        if not 0 <= index < len(CODES) or CODES[index] == language():
+            return
+        try:
+            save_preferences(self.root, {"language": CODES[index]})
+        except OSError:
+            self.notify("无法保存语言设置。")
+        else:
+            self.prefs["language"] = CODES[index]
+            set_language(CODES[index])
+        self._translate()
+        self._apply(activate_keys=False)
+        self.refresh()
+
+    def _translate(self):
+        for box in (self.guide.language_box, self.main.settings.language_box):
+            with QSignalBlocker(box):
+                box.setCurrentIndex(CODES.index(language()))
+        bind_ui(self.main)
+        self.main.settings.retranslate()
+        bind_ui(self.bar)
+        for action in self.menu.actions():
+            if source := action.data():
+                action.setText(tr(source))
+        for card in self.cards:
+            card.retranslate()
+        if self.main.context:
+            self.main.replying.setText(tr("继续提问　·　将带入上次任务与结果摘要"))
 
     def _apply(self, activate_keys=True):
         skin = stylesheet(self.dark)
@@ -140,14 +186,17 @@ class Desktop(QObject):
             errors = self.hotkeys.register(self.prefs["hotkeys"])
             if errors:
                 self.notify("快捷键冲突，请到设置中心调整。\n" + "\n".join(errors))
-                self.main.settings.feedback.setText("\n".join(errors))
+                self.main.settings._message("\n".join(errors), error=True)
         self.main.mode.blockSignals(True)
         self.main.mode.setCurrentIndex(int(self.prefs["mode"] == "dry-run"))
         self.main.mode.blockSignals(False)
+        if self.guide.active:
+            self.guide.render_step()
 
     def _tray_actions(self):
         def add(text, fn):
             a = self.menu.addAction(text)
+            a.setData(text)
             a.triggered.connect(lambda _: fn())
             return a
 
@@ -173,8 +222,8 @@ class Desktop(QObject):
 
     def _before_menu(self):
         job = self.controller.active
-        self.toggle_action.setText("隐藏悬浮条" if self.bar.isVisible() else "显示悬浮条")
-        self.pause_action.setText("继续任务" if job and job.state == "paused" else "暂停任务")
+        self.toggle_action.setText(tr("隐藏悬浮条" if self.bar.isVisible() else "显示悬浮条"))
+        self.pause_action.setText(tr("继续任务" if job and job.state == "paused" else "暂停任务"))
         self.pause_action.setEnabled(bool(job and job.state not in ("asked", "confirm", "stopping", "pausing")))
         self.stop_action.setEnabled(bool(job))
 
@@ -209,6 +258,8 @@ class Desktop(QObject):
         self.hotkeys.voice_released.connect(self.voice.stop)
 
     def _shortcut(self, name):
+        if self.guide.active:
+            return
         if name == "toggle":
             if self.bar.isVisible():
                 self.toggle_bar()
@@ -250,6 +301,7 @@ class Desktop(QObject):
     def notify(self, text):
         if self.test or self.closing:
             return
+        text = message(str(text))
         if self.tray.isVisible():
             self.tray.showMessage("Freefall", str(text), QSystemTrayIcon.Information, 4500)
         else:
@@ -259,6 +311,8 @@ class Desktop(QObject):
         return True if self.test else exclude_window(widget)
 
     def eventFilter(self, obj, event):
+        if self.guide.active and self.guide.filter_input(obj, event):
+            return True
         if (event.type() == QEvent.Show and not self.test and not self.closing
                 and hasattr(obj, "isWindow") and obj.isWindow() and obj.isWidgetType()):
             if not self.protect(obj) and self.controller.active and self.controller.active.state not in PAUSED:
@@ -273,6 +327,7 @@ class Desktop(QObject):
         """Hide every GUI view that could steal input. No capture starts before this succeeds."""
         if self.closing:
             return False
+        self.guide.end()
         self.main.hide()
         for card in self.cards:
             card.hide()
@@ -303,26 +358,73 @@ class Desktop(QObject):
         def reveal():
             self.bar._remember_foreground()
             if page is not None:
+                if page != 0:
+                    self.guide.end()
                 self.main.go(page)
             self.main.showNormal()
             self.main.raise_()
             self.main.activateWindow()
+            if self._guide_pending and self.main.pages.currentIndex() == 0:
+                self.start_guide()
         self._paused_view(reveal)
+
+    def _can_guide(self):
+        return not (self.closing or self.controller.active or self.recording or self.voice.busy
+                    or self.confirm_box or self.guide.active)
+
+    def _guide_on_home(self, index):
+        if index == 0 and self._guide_pending and self.main.isVisible():
+            self.start_guide()
+
+    def start_guide(self):
+        if not self._can_guide() or not self.main.isVisible():
+            return
+        self._guide_pending = False
+        self._guide_page = self.main.pages.currentIndex()
+        self._restore_bar = self.bar.isVisible()
+        self.bar.hide()
+        self.main.go(0)
+        self.main.activateWindow()
+        self.guide.begin()
+
+    def _guide_finished(self, reason):
+        if self.closing:
+            return
+        if reason != "cancel" and not self.prefs["guide_seen"]:
+            try:
+                save_preferences(self.root, {"guide_seen": True})
+            except OSError:
+                self.notify("使用引导已关闭，未能保存进度。下次启动时会再次显示。")
+            else:
+                self.prefs["guide_seen"] = True
+        if not self.controller.active:
+            self.main.settings.guide_button.setEnabled(self._can_guide())
+            if reason == "settings":
+                self.main.go(6)
+                self.main.settings.tabs.setCurrentIndex(0)
+            else:
+                self.main.go(self._guide_page)
+            if self._restore_bar and not self.hidden_by_user:
+                self.bar.show()
 
     def draft(self, text, context=""):
         self.main.context = context
         self.main.replying.setVisible(bool(context))
         self.main.clear_context.setVisible(bool(context))
-        self.main.replying.setText("继续提问　·　将带入上次任务与结果摘要")
+        self.main.replying.setText(tr("继续提问　·　将带入上次任务与结果摘要"))
         self.main.edit.setPlainText(text)
         self.show_main(0)
         self.main.edit.setFocus()
 
     def input_bar(self):
+        if self.guide.active:
+            return
         self.hidden_by_user = False
         self._paused_view(self.bar.show_input)
 
     def toggle_bar(self):
+        if self.guide.active:
+            return
         if self.bar.isVisible():
             self.bar.hide()
             self.hidden_by_user = True
@@ -333,6 +435,8 @@ class Desktop(QObject):
             self.bar.show()
 
     def record(self, source):
+        if self.guide.active:
+            return
         if self.test or self.controller.fixture:
             self.notify("演示模式不采集麦克风。")
             return
@@ -342,12 +446,14 @@ class Desktop(QObject):
 
     def _recording(self, active):
         self.recording = active
-        self.main.mic.setText("  松开转写" if active else "  按住说话")
+        self.main.settings.guide_button.setEnabled(not active and not self.controller.active)
+        self.main.mic.setText(tr("  松开转写" if active else "  按住说话"))
         self.main._enable()
         self.bar.set_recording(active)
 
     def _processing(self, active):
-        self.main.mic.setText("正在转写" if active else "  按住说话")
+        self.main.settings.guide_button.setEnabled(not active and not self.controller.active)
+        self.main.mic.setText(tr("正在转写" if active else "  按住说话"))
         self.main.mic.setEnabled(not active)
 
     def _transcribed(self, text):
@@ -358,6 +464,8 @@ class Desktop(QObject):
             self.main.edit.setFocus()
 
     def submit(self, text, checkpoint=""):
+        if self.guide.active:
+            return
         self.hidden_by_user = False
         self.controller.submit(text, self.prefs["mode"], checkpoint)
 
@@ -382,18 +490,20 @@ class Desktop(QObject):
 
     def _bar_state(self):
         job = self.controller.active
-        data = {"state": "idle", "mode": self.prefs["mode"], "queued": len(self.store.queue)}
+        data = {"state": "idle", "mode": self.prefs["mode"], "queued": len(self.store.queue),
+                "demo": bool(self.controller.fixture)}
         if job:
             data.update(state=job.state, mode=job.mode, text=job.text, task=job.title, elapsed=int(job.elapsed),
                         turn=job.turns, tokens=job.tokens, steps=job.steps[-5:])
         self.bar.update_state(data)
-        if self.controller.fixture:
-            self.bar.badge.setText("演示")
-        self.tray.setToolTip("Freefall · " + LABELS[data["state"]])
+        self.tray.setToolTip("Freefall · " + tr(LABELS[data["state"]]))
 
     def refresh(self):
         if self.closing:
             return
+        if self.controller.active:
+            self.guide.end()
+        self.main.settings.guide_button.setEnabled(self._can_guide())
         self._bar_state()
         self.main.refresh()
         state = self.controller.active.state if self.controller.active else "idle"
@@ -410,10 +520,10 @@ class Desktop(QObject):
 
     def confirm(self, req_id, text):
         job = self.controller.active
-        box = QMessageBox(QMessageBox.Question, "Freefall · 操作确认", text, QMessageBox.Yes | QMessageBox.No)
+        box = QMessageBox(QMessageBox.Question, tr("Freefall · 操作确认"), message(text), QMessageBox.Yes | QMessageBox.No)
         box.setTextFormat(Qt.PlainText)
-        box.button(QMessageBox.Yes).setText("允许本次操作")
-        box.button(QMessageBox.No).setText("拒绝")
+        box.button(QMessageBox.Yes).setText(tr("允许本次操作"))
+        box.button(QMessageBox.No).setText(tr("拒绝"))
         box.setDefaultButton(QMessageBox.No)
         box.setWindowFlag(Qt.WindowStaysOnTopHint)
         self.confirm_box = box
@@ -455,11 +565,11 @@ class Desktop(QObject):
             self.bar.show()
         self._alert_id = job.id
         if self.prefs["notifications"]:
-            self.notify("任务" + LABELS[job.state] + "，点击查看详情。")
+            self.notify(tr("任务{0}，点击查看详情。", tr(LABELS[job.state])))
         if self.prefs["sound"] and not self.test:
             QApplication.beep()
         if self.prefs["speak"] and not self.test:
-            line = job.answer if job.state in IDLE and not sensitive(job.task) else LABELS[job.state]
+            line = job.answer if job.state in IDLE and not sensitive(job.task) else tr(LABELS[job.state])
             threading.Thread(target=speak, args=(line[:350],), daemon=True).start()
         if not self.store.queue or self.store.frozen:
             for card in self.cards:
@@ -474,6 +584,8 @@ class Desktop(QObject):
         if self.closing:
             return
         self.closing = True
+        self.guide.end()
+        self.app.removeEventFilter(self)
         self.timer.stop()
         self.cleanup.stop()
         self.voice.cancel()
@@ -504,17 +616,18 @@ def main():
         root.mkdir(parents=True, exist_ok=True)
         if not (root / "freefall-windows.toml").exists():
             shutil.copyfile(ROOT / "freefall-windows.toml", root / "freefall-windows.toml")
+    set_language(load_preferences(root)["language"])
     try:
         server = single_instance(root)
     except OSError as exc:
-        QMessageBox.warning(None, "Freefall", "无法建立本地连接。\n" + str(exc))
+        QMessageBox.warning(None, "Freefall", tr("无法建立本地连接。") + "\n" + message(str(exc)))
         return 1
     if server is None:
         return 0
     try:
         ui = Desktop(app, root, fixture="normal" if opts.demo else "", tray_only=opts.tray)
     except Exception as exc:
-        QMessageBox.critical(None, "Freefall", "启动失败。请检查本地环境和设置。\n" + type(exc).__name__)
+        QMessageBox.critical(None, "Freefall", tr("启动失败。请检查本地环境和设置。") + "\n" + type(exc).__name__)
         return 1
 
     def wake():
@@ -522,7 +635,7 @@ def main():
             server.nextPendingConnection().deleteLater()
         ui.show_main(0)
     server.newConnection.connect(wake)
-    if opts.demo:
+    if opts.demo and not opts.tray:
         ui.show_main(0)
     return app.exec()
 

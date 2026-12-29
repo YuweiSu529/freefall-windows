@@ -5,7 +5,7 @@ from __future__ import annotations
 import tomllib
 from pathlib import Path
 
-from PySide6.QtCore import Qt, Signal
+from PySide6.QtCore import QSize, Qt, Signal
 from PySide6.QtGui import QColor, QKeySequence, QPainter
 from PySide6.QtWidgets import (
     QCheckBox, QComboBox, QDoubleSpinBox, QFrame, QHBoxLayout, QKeySequenceEdit, QLabel, QLineEdit,
@@ -14,9 +14,11 @@ from PySide6.QtWidgets import (
 )
 
 from .hotkeys import parse_hotkey
+from .i18n import bind_ui, language_box, message, tr
 from .preferences import (
     DEFAULTS, MODELS, custom_endpoint, load_preferences, load_profile, model_spec, save_settings,
 )
+from .voice import _MODEL_INFO
 
 _ACTIONS = {"toggle": "唤出或隐藏悬浮条", "voice": "按住说话", "pause": "暂停或继续", "history": "历史记录"}
 _ROLE_TITLES = {"provider": "画面理解与规划", "decider": "安全与结果判断", "grounder": "备用视觉定位", "stt": "语音转写"}
@@ -34,17 +36,39 @@ class _Switch(QCheckBox):
     def __init__(self, text):
         super().__init__(text)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
+        policy = QSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
+        policy.setHeightForWidth(True)
+        self.setSizePolicy(policy)
         self.setStyleSheet(
             "QCheckBox { spacing: 10px; padding: 2px 0; }"
             "QCheckBox::indicator { width: 32px; height: 18px; border: none; background: transparent; }"
         )
 
+    def minimumSizeHint(self):
+        return QSize(160, max(22, self.fontMetrics().height() + 4))
+
+    def heightForWidth(self, width):
+        text = self.fontMetrics().boundingRect(0, 0, max(1, width - 44), 10000, Qt.TextWordWrap, self.text())
+        return max(self.minimumSizeHint().height(), text.height() + 4)
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        if event.oldSize().width() != event.size().width():
+            self.setMinimumHeight(self.heightForWidth(event.size().width()))
+
+    def hitButton(self, point):
+        return self.rect().contains(point)
+
     def paintEvent(self, event):
-        super().paintEvent(event)
         option = QStyleOptionButton()
         self.initStyleOption(option)
         rect = self.style().subElementRect(QStyle.SubElement.SE_CheckBoxIndicator, option, self)
         painter = QPainter(self)
+        # Qt's single-line checkbox clips longer translations in the scroll area.
+        option.text = ""
+        self.style().drawControl(QStyle.ControlElement.CE_CheckBox, option, painter, self)
+        painter.setPen(self.palette().windowText().color())
+        painter.drawText(self.rect().adjusted(44, 0, 0, 0), Qt.AlignVCenter | Qt.TextWordWrap, self.text())
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
         painter.setPen(Qt.PenStyle.NoPen)
         painter.setOpacity(1 if self.isEnabled() else 0.38)
@@ -120,8 +144,26 @@ class SettingsPage(QWidget):
         body.setSpacing(12)
         self.title = _label("设置中心", "pageTitle")
         body.addWidget(self.title)
+        toolbar = QHBoxLayout()
+        language_label = _label("界面语言")
+        self.language_box = language_box()
+        self.language_box.setAccessibleName("界面语言")
+        self.language_box.setToolTip("选择后立即生效并自动保存。")
+        self.language_box.setMinimumWidth(160)
+        language_label.setBuddy(self.language_box)
+        toolbar.addWidget(language_label)
+        toolbar.addWidget(self.language_box)
+        toolbar.addStretch(1)
+        self.guide_button = QPushButton("重看使用引导")
+        self.guide_button.setObjectName("text")
+        self.guide_button.setCursor(Qt.PointingHandCursor)
+        toolbar.addWidget(self.guide_button)
+        body.addLayout(toolbar)
         self.tabs = QTabWidget()
         self.tabs.setDocumentMode(True)
+        self.tabs.setUsesScrollButtons(True)
+        self.tabs.setElideMode(Qt.TextElideMode.ElideNone)
+        self.tabs.tabBar().setStyleSheet("QTabBar::tab { padding: 9px 11px; }")
         body.addWidget(self.tabs, 1)
         self.checks = {}
         self._models(self._tab("模型与网关"))
@@ -142,6 +184,8 @@ class SettingsPage(QWidget):
         footer.addWidget(self.save_button)
         body.addLayout(footer)
         self.reload()
+        bind_ui(self)
+        self.retranslate()
 
     def _tab(self, title):
         area = QScrollArea()
@@ -177,7 +221,7 @@ class SettingsPage(QWidget):
         api = _card(page, "API 网关", "任务、画面及录制的语音会发送至选定的网关。请仅使用可信服务。")
         self.source = _combo([("共享配置", "shared"), ("独立 HTTPS 网关", "custom")])
         _row(api, "连接方式", self.source)
-        self.shared = _label(r"使用 %USERPROFILE%\.freefall\model_info.txt 中的网关与密钥。此处不会修改该文件。", "muted")
+        self.shared = _label("", "muted")
         api.addWidget(self.shared)
         self.custom = QWidget()
         custom = QVBoxLayout(self.custom)
@@ -289,9 +333,23 @@ class SettingsPage(QWidget):
         return bindings
 
     def _message(self, text, *, error=False):
+        self._feedback_text = text
         self.feedback.setStyleSheet("color: #DC5347;" if error else "")
+        self._refresh_feedback()
+
+    def _refresh_feedback(self):
+        text = message(self._feedback_text)
         self.feedback.setText(text)
         self.feedback.setToolTip(text)
+
+    def retranslate(self):
+        path = _MODEL_INFO
+        if path.is_relative_to(Path.home()):
+            path = Path("%USERPROFILE%") / path.relative_to(Path.home())
+        self.shared.setText(tr("使用 {0} 中的网关与密钥。此处不会修改该文件。", str(path)))
+        for item in self.checks.values():
+            item.setMinimumHeight(item.heightForWidth(item.width()))
+        self._refresh_feedback()
 
     def reload(self):
         prefs = load_preferences(self.root)

@@ -10,7 +10,8 @@ from urllib.parse import urlsplit
 
 from PySide6.QtCore import QObject, Qt, Signal, Slot
 
-from .preferences import MODELS, load_profile, read_gateway
+from .i18n import CODES
+from .preferences import MODELS, load_preferences, load_profile, read_gateway
 
 _MODEL_INFO = Path.home() / ".freefall" / "model_info.txt"
 _RATE = 16000
@@ -53,9 +54,10 @@ async def _transcribe(root: Path, pcm: bytes, rate: int, cancelled: threading.Ev
     exclusions = os.environ.get("NO_PROXY", "").split(",")
     if host and host not in exclusions:
         os.environ["NO_PROXY"] = ",".join(filter(None, [*exclusions, host]))
-    stt = OpenAITranscription(
-        spec.removeprefix(MODELS["stt"]), key, base, vendor="openai-compatible", language=profile.get("stt_language", "zh")
-    )
+    selected = load_preferences(root)["language"]
+    spoken = selected.split("-")[0] if selected in CODES else profile.get("stt_language", "zh")
+    stt = OpenAITranscription(spec.removeprefix(MODELS["stt"]), key, base, vendor="openai-compatible",
+                              language=spoken)
     data = resample(pcm, rate, _RATE)
     if cancelled.is_set():
         return ""
@@ -92,9 +94,13 @@ class VoiceInput(QObject):
         self._processing = False
         self._reply.connect(self._deliver, Qt.ConnectionType.QueuedConnection)
 
+    @property
+    def busy(self) -> bool:
+        return self._stop is not None or self._processing
+
     @Slot()
     def start(self) -> None:
-        if self._stop is not None or self._processing:
+        if self.busy:
             return
         self._ticket += 1
         self._stop = threading.Event()

@@ -252,7 +252,8 @@ def _language_hint(language: str) -> str:
         return ""
     from ..audio.stt import language_name
 
-    return LANGUAGE_PROMPT.format(name=language_name(language))
+    script = {"zh-TW": "Traditional Chinese", "zh-CN": "Simplified Chinese"}.get(language)
+    return LANGUAGE_PROMPT.format(name=script or language_name(language))
 
 
 def _guide_prompt(platform: str, draw: bool = True) -> str:

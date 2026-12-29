@@ -13,12 +13,14 @@ import os
 import re
 import tempfile
 import threading
+import time
 import tomllib
 from copy import deepcopy
 from pathlib import Path
 from urllib.parse import urlsplit
 
 DEFAULTS = {
+    "guide_seen": False, "language": "",
     "theme": "system", "opacity": 0.93, "mode": "live", "visuals": True, "notifications": True,
     "sound": False, "speak": False, "evidence": True, "retention": 30, "autostart": False, "retries": 1,
     "hotkeys": {
@@ -50,7 +52,17 @@ def _write(path: Path, payload: bytes) -> None:
             handle.write(payload)
             handle.flush()
             os.fsync(handle.fileno())
-        os.replace(tmp, path)
+        # Windows may briefly deny replacement when a scanner opens the new file.
+        # Keep the original intact and retry only the atomic rename.
+        for delay in (0, 0.01, 0.025, 0.05, 0.1):
+            if delay:
+                time.sleep(delay)
+            try:
+                os.replace(tmp, path)
+                break
+            except PermissionError as exc:
+                if getattr(exc, "winerror", None) not in {5, 32, 33} or delay == 0.1:
+                    raise
     finally:
         Path(tmp).unlink(missing_ok=True)
 
@@ -61,6 +73,8 @@ def _encode(data: dict) -> bytes:
 
 def _normalize(data: dict) -> dict:
     out = {**deepcopy(DEFAULTS), **data}
+    if not isinstance(out["language"], str):
+        out["language"] = ""
     out["hotkeys"] = {**DEFAULTS["hotkeys"], **data.get("hotkeys", {})}
     for field, default in DEFAULTS.items():
         value = out[field]
